@@ -1,0 +1,33 @@
+# Every term the series explains, with the chapter that explains it.
+# The site builds its glossary page from this file. A term listed under a
+# chapter that exists must be written in bold in that chapter. Terms planned
+# for a chapter that isn't written yet stay off the page until it is.
+#
+# kind is rust, cs (an idea from computer science), or the crate the term
+# belongs to, such as bevy.
+# In means, `backticks` mark code.
+
+editor:
+  chapter: 1
+  kind: cs
+  means: "A program for putting a game together by hand. You place things in a level, change their values and press play to try the result."
+
+feature:
+  chapter: 1
+  kind: rust
+  means: "An optional part of a crate that you switch on in `Cargo.toml`. Bevy's default features are 2D, 3D, user interfaces and audio."
+
+plugin:
+  chapter: 1
+  kind: bevy
+  means: "A piece of setup for a Bevy app, added with `add_plugins`. `DefaultPlugins` adds the window, input, drawing and much more."
+
+profile:
+  chapter: 1
+  kind: rust
+  means: "A set of build settings in `Cargo.toml`, such as how hard the compiler optimizes. `cargo build` and `cargo run` use the `dev` profile."
+
+toolchain:
+  chapter: 1
+  kind: rust
+  means: "One release of Rust's tools: the compiler, `cargo` and the standard library. `rustup` installs toolchains, and `rust-toolchain.toml` picks the one a folder uses."

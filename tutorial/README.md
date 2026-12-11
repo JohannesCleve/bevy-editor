@@ -33,8 +33,10 @@ To start a chapter, move its `title`, `part` and `description` out of the `comin
 Follow the chapter in an empty folder outside this repository, exactly as a reader would. At the end, compare your files with the chapter's step folder. To check the step folder itself, run this inside it:
 
 ```bash
-cargo test
+cargo build
 ```
+
+Once the project has tests, run `cargo test` there too.
 
 To replay every chapter and check it against its text, its step folder and its pictures, run this from the repository's root:
 

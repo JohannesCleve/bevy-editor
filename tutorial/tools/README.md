@@ -1,6 +1,6 @@
 # Tools that check the tutorial
 
-These scripts make sure every command, output, step folder and picture in a chapter comes from a real run. They need Python 3 and the Rust toolchain the chapters name, and nothing else. Run them from the repository's root.
+These scripts make sure every command, output, step folder and picture in a chapter comes from a real run. They need Python 3 and the Rust toolchain that the step folders' `rust-toolchain.toml` names, and nothing else. Run them from the repository's root.
 
 ## Check chapters
 
@@ -18,7 +18,7 @@ tutorial/tools/check.sh
 
 Every chapter has a replay, chapter 1 included. A chapter without one fails.
 
-Replays run the editor for a few seconds at a time, so windows open and close on the screen. Everything runs with Cargo offline, so the crates must already be in Cargo's cache. Outputs go to `target/tutorial-out/NN/`. Bevy's build for the replays is kept in `target/tutorial-replay/`, so Bevy compiles only once. Each replay copies the previous step folder with new timestamps, so Cargo always rebuilds the reader's own crate, and never runs another chapter's build of it by mistake. Delete `target/tutorial-replay/` to time a reader's first build.
+Replays run the editor for a few seconds at a time, so windows open and close on the screen. Everything runs with Cargo offline, so the crates must already be in Cargo's cache. Outputs go to `target/tutorial-out/NN/`. Bevy's build for the replays is kept in `target/tutorial-replay/`, so Bevy compiles only once. That first replay compiles all of Bevy and checks it with clippy, which took about eight minutes on an M1 Pro. After it, checking chapter 1 takes under a minute. Each replay copies the previous step folder with new timestamps, so Cargo always rebuilds the reader's own crate, and never runs another chapter's build of it by mistake. Delete `target/tutorial-replay/` to time a reader's first build.
 
 ## What each file does
 
@@ -35,7 +35,9 @@ Copy the newest replay and keep its helpers:
 
 - `edit(path, anchor, new)` puts new code after an anchor that occurs exactly once, or before it with `before=True`. `replace(path, old, new)` swaps text that occurs exactly once. Both stop the replay when the text isn't there, so a snippet that no longer fits fails loudly.
 - `run(name, *command)` runs a command in the work folder and saves its output.
-- `play(name, seconds)` runs the editor for a few seconds, stops it, and saves its log.
+- `passes(name, *command)` does the same, and stops the replay when the command fails or prints a warning. Use it where the chapter says a command ends well.
+- `play(name, seconds)` runs the built editor for a few seconds, stops it, and saves its log.
+- `touch(path)` gives a file a newer time, so Cargo builds the reader's crate again. Use it before a build whose time the chapter quotes.
 
 Then write the chapter's steps as edits, in the chapter's order:
 
