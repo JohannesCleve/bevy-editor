@@ -73,9 +73,9 @@ Every chapter follows this order. Start a new chapter from a copy of the newest 
    - runs it and shows what happens, as output in a `text` block or as a picture, and says what to notice. A warning that a later step clears is shown and named: "Nothing reads the panel yet. The inspector will, so leave the warning for now."
 7. The reader's questions, each a `###` right after the step it's about. The answer takes a few sentences, and the best answer is an experiment.
 8. At least one experiment that breaks the code on purpose. Pip, oops or curious, says what to change. The chapter shows the real output, explains it and ends with "Put … back." Pick breakages that teach the reader to read an error they will meet on their own.
-9. A Go deeper box, where more depth would slow the main path.
+9. A Go deeper box, where more depth would slow the main path. It sits right after the step it deepens.
 10. `## Tidy up`: `cargo fmt`, `cargo clippy`, the summary lines of `cargo test` once the project has tests, and a commit whose message is the chapter's title.
-11. `## Make it yours`. It opens with "Two small challenges to try on your own. Chapter 2 works the same with or without them.", with the next chapter's number. The challenges are numbered, each with a bold title. The answers sit in `<details>` with the summary "Show the answers". When the next chapter's pictures depend on the code, the answers end by putting the changes back.
+11. `## Make it yours`. It opens with "Two small challenges to try on your own. Chapter 2 works the same with or without them.", with the next chapter's number. The challenges are numbered, each with a bold title. The answers sit in `<details>` with the summary "Show the answers". When the next chapter's pictures depend on the code, a line after the answers tells the reader to put the changes back, where a reader who never opens the answers sees it too.
 12. `## Recap`: one bullet per idea, in the words the chapter made bold.
 13. The step link: "The finished code for this chapter is in [`steps/NN-name`](https://github.com/JohannesCleve/bevy-editor/tree/main/tutorial/steps/NN-name). If something behaves differently on your machine, compare your files with those."
 14. Pip, wink: what is still missing, and what the next chapter makes of it.

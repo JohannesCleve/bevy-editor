@@ -31,3 +31,38 @@ toolchain:
   chapter: 1
   kind: rust
   means: "One release of Rust's tools: the compiler, `cargo` and the standard library. `rustup` installs toolchains, and `rust-toolchain.toml` picks the one a folder uses."
+
+BSN:
+  chapter: 2
+  kind: bevy
+  means: "Bevy Scene Notation, the notation a scene is written in. It lives inside the `bsn!` and `bsn_list!` macros."
+
+dock:
+  chapter: 2
+  kind: cs
+  means: "A fixed place at the side of an editor's window that holds a panel, such as the scene tree or the inspector."
+
+grid:
+  chapter: 2
+  kind: cs
+  means: "A layout that divides a box into columns and rows, and gives each child one or more of the cells."
+
+grid line:
+  chapter: 2
+  kind: cs
+  means: "An edge of a track in a grid. The lines are numbered from 1, and a child is placed by the line it starts at."
+
+patch:
+  chapter: 2
+  kind: bevy
+  means: "What BSN writes for a component: new values for the fields it names. Every other field keeps the value it had."
+
+scene:
+  chapter: 2
+  kind: bevy
+  means: "A description of entities to spawn, with their components and their children. A function returns it, and it can be spawned as often as needed."
+
+track:
+  chapter: 2
+  kind: cs
+  means: "One column or one row of a grid."

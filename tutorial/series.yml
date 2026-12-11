@@ -8,8 +8,6 @@ tags: [rust, bevy]
 # chapter, and the site lists them as coming soon. To write one, move its
 # title, part and description into the new chapter's front matter and delete
 # its entry here.
-# The series grows one piece at a time, so only the next chapter is listed.
-coming:
-  - title: The panels
-    part: An empty editor
-    description: Divide the window into a top bar, two docks, a bottom panel and the viewport.
+# The series grows one piece at a time. Only the next chapter is listed, once
+# the owner has named it.
+coming: []
