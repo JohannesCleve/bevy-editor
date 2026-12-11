@@ -25,6 +25,7 @@ Replays run the editor for a few seconds at a time, so windows open and close on
 - `replay_NN.py REPO OUT [--write-step]` replays chapter NN. Chapter 1's replay starts from an empty folder at `OUT/bevy-editor`. Every later replay copies the previous chapter's step folder there. It applies every snippet of the chapter in order, and runs every command the chapter runs. Each command's output goes to `OUT/NN-name.txt`, with the work folder written as `/path/to/bevy-editor`. A replay may also keep the source files of each stage in `OUT/snapshots/`. With `--write-step` it writes the finished project to the chapter's step folder. Without it, it prints a line `<file> matches the step folder: True` or `False` for each file it compares, and `check.sh` fails on any `False`.
 - `check_chapter.py CHAPTER REPLAY OUT STEP [--allow FIRST_LINE ...]` checks that every `rust`, `toml`, `wgsl`, `html` and `sh` block of a chapter appears in one of the replay's strings, the step folder or a snapshot, that every line of a `text` block appears in an output, and that every `json` block holds the same data as one line of an output, however it's laid out. It treats timings, thread numbers and log times as equal. `--allow` skips blocks no replay can produce, such as a folder tree, by their first line. `check.sh` lists each chapter's allowed blocks.
 - `check_prose.py CHAPTER ...` finds em and en dashes, American spellings and -ise forms in the prose, outside code and links.
+- `shot.rs` takes the pictures. A replay copies it into the reader's editor for one build. After five seconds it logs the size of every named node, saves a native screenshot to the path in `SHOT_PATH`, and quits. It is never part of a step folder.
 - `make_diagrams_NN.py OUT_DIR` draws chapter NN's diagrams as SVG. The palette and fonts are in [STYLE.md](../STYLE.md). Two runs give the same bytes, so `check.sh` can compare them with `tutorial/images/`.
 
 Pip's eight pictures, `tutorial/images/pip-<mood>.svg`, are copies from the Plus Out in Bevy repository, where they are cut from one sheet. A new mood is drawn there first, then copied here.
@@ -37,6 +38,7 @@ Copy the newest replay and keep its helpers:
 - `run(name, *command)` runs a command in the work folder and saves its output.
 - `passes(name, *command)` does the same, and stops the replay when the command fails or prints a warning. Use it where the chapter says a command ends well.
 - `play(name, seconds)` runs the built editor for a few seconds, stops it, and saves its log.
+- `shoot(name)` builds the editor as it stands, which must end without a warning, then runs it with `shot.rs` and saves `OUT/name.png`. It returns the size of every named node in logical pixels, so the replay can check the sizes a chapter quotes. Name a picture the chapter shows `NN-name`, and one that is only for you to look at `x-name`.
 - `touch(path)` gives a file a newer time, so Cargo builds the reader's crate again. Use it before a build whose time the chapter quotes.
 
 Then write the chapter's steps as edits, in the chapter's order:
