@@ -5,9 +5,11 @@ use bevy::camera::primitives::Aabb;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin};
 use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
+use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
+use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 
 use crate::selection::Selection;
 use crate::theme::{AXIS_X, AXIS_Y, BACKGROUND, FIELD_BORDER, SELECTED, TEXT, TEXT_MUTED, text};
@@ -22,7 +24,8 @@ pub fn plugin(app: &mut App) {
             Update,
             outline_fields
                 .run_if(resource_changed::<InputFocus>.or_eager(resource_changed::<Dragging>)),
-        );
+        )
+        .add_systems(Update, show_drag_cursor);
 }
 
 /// How far in logical pixels a press must move before it drags a number.
@@ -63,9 +66,22 @@ struct Edits(Entity);
 #[derive(Resource, Default)]
 struct Editing(Option<Entity>);
 
+/// Marks the node that holds a field. It takes the pointer while its field has
+/// no focus.
+#[derive(Component, Default, Clone)]
+struct Holder;
+
 /// The press on a field without the focus, if any, which drags its number.
 #[derive(Resource, Default)]
 struct Dragging(Option<Press>);
+
+impl Dragging {
+    /// The field being dragged, once its press has moved far enough to drag.
+    fn field(&self) -> Option<Entity> {
+        let press = self.0.as_ref()?;
+        press.from.map(|_| press.field)
+    }
+}
 
 /// A press on a field: the field, what it edits, the value when the press began,
 /// and how far right of the press the drag began, once it has.
@@ -275,16 +291,44 @@ fn outline_fields(
     dragging: Res<Dragging>,
     mut fields: Query<(Entity, &mut BorderColor, &mut Pickable), With<Edits>>,
 ) {
-    let dragged = dragging.0.as_ref().filter(|press| press.from.is_some());
+    let dragged = dragging.field();
     for (field, mut border, mut pickable) in &mut fields {
         let focused = focus.get() == Some(field);
-        let lit = focused || dragged.is_some_and(|press| press.field == field);
+        let lit = focused || dragged == Some(field);
         border.set_if_neq(BorderColor::all(field_border(lit)));
         pickable.set_if_neq(if focused {
             Pickable::default()
         } else {
             Pickable::IGNORE
         });
+    }
+}
+
+/// Shows the left-right arrow while a pointer is over a number it can drag, or
+/// is dragging one. A field with the focus takes the pointer itself, so its
+/// holder is under no pointer then.
+fn show_drag_cursor(
+    hover_map: Res<HoverMap>,
+    dragging: Res<Dragging>,
+    holders: Query<(), With<Holder>>,
+    window: Single<Entity, With<PrimaryWindow>>,
+    mut commands: Commands,
+    mut shown: Local<bool>,
+) {
+    let over = hover_map
+        .values()
+        .any(|hits| hits.keys().any(|&hit| holders.contains(hit)));
+    let show = over || dragging.field().is_some();
+    if show == *shown {
+        return;
+    }
+    *shown = show;
+    let mut window = commands.entity(*window);
+    if show {
+        window.insert(CursorIcon::from(SystemCursorIcon::EwResize));
+    } else {
+        // Without the component the window shows its default cursor.
+        window.remove::<CursorIcon>();
     }
 }
 
@@ -454,6 +498,7 @@ fn axis(letter: &'static str, tint: Color, value: impl Scene) -> impl Scene {
 fn cell(value: String, shows: Shows, edits: Entity) -> impl Scene {
     bsn! {
         Node
+        Holder
         on(press_number)
         on(drag_number)
         on(click_number)
