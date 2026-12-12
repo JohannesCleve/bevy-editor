@@ -1,5 +1,5 @@
 //! The inspector: the selected entity's name, position and size, with fields
-//! that edit the position
+//! that edit the position and size
 
 use bevy::camera::primitives::Aabb;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -15,10 +15,7 @@ use crate::theme::{AXIS_X, AXIS_Y, BACKGROUND, FIELD_BORDER, SELECTED, TEXT, TEX
 pub fn plugin(app: &mut App) {
     app.init_resource::<Editing>()
         // A field that lost focus writes its text before the rows are rebuilt.
-        .add_systems(
-            Update,
-            (write_position, build_inspectors, show_values).chain(),
-        )
+        .add_systems(Update, (write_value, build_inspectors, show_values).chain())
         .add_systems(
             Update,
             outline_fields.run_if(resource_changed::<InputFocus>),
@@ -49,7 +46,7 @@ enum Shows {
     Height,
 }
 
-/// Names the entity whose position a field edits.
+/// Names the entity whose value a field edits.
 #[derive(Component, FromTemplate, Clone, Copy)]
 struct Edits(Entity);
 
@@ -120,10 +117,10 @@ fn show_values(
     }
 }
 
-/// Writes the text of the field being edited into its entity's position once
+/// Writes the text of the field being edited into its entity's transform once
 /// the field has lost the focus, then follows the focus to the next field.
 /// Text that is no number, or that the field would show anyway, writes nothing.
-fn write_position(
+fn write_value(
     focus: Res<InputFocus>,
     mut editing: ResMut<Editing>,
     fields: Query<(&Shows, &Edits, &EditableText)>,
@@ -141,12 +138,7 @@ fn write_position(
             if text != value(shows, (name, Some(&transform), aabb))
                 && let Some(number) = parse_number(&text)
             {
-                match shows {
-                    Shows::X => transform.translation.x = number,
-                    Shows::Y => transform.translation.y = number,
-                    // Only the position has fields.
-                    Shows::Name | Shows::Width | Shows::Height => {}
-                }
+                set_value(shows, number, &mut transform, aabb);
             }
         }
     }
@@ -167,9 +159,9 @@ fn leave_on_key(
         return;
     }
     match key.input.logical_key {
-        // `write_position` writes the text.
+        // `write_value` writes the text.
         Key::Enter => focus.clear(),
-        // The field blurs itself on Escape, and `write_position` then finds no
+        // The field blurs itself on Escape, and `write_value` then finds no
         // field being edited. `show_values` puts the value back.
         Key::Escape => editing.0 = None,
         _ => {}
@@ -215,6 +207,28 @@ fn value(shows: Shows, (name, transform, aabb): Inspected) -> String {
     }
 }
 
+/// Sets one value of an entity with the bounding box `aabb` to `number`. A size
+/// sets the scale that gives the box that size, keeping the scale's sign.
+fn set_value(shows: Shows, number: f32, transform: &mut Transform, aabb: Option<&Aabb>) {
+    let extent = aabb.map_or(Vec2::ZERO, |aabb| size(aabb, Vec3::ONE));
+    match shows {
+        Shows::X => transform.translation.x = number,
+        Shows::Y => transform.translation.y = number,
+        Shows::Width => scale_to(&mut transform.scale.x, extent.x, number),
+        Shows::Height => scale_to(&mut transform.scale.y, extent.y, number),
+        // The name has no field.
+        Shows::Name => {}
+    }
+}
+
+/// Sets `scale` so that `extent` under it measures `size`, keeping its sign. A
+/// negative size, or an extent that no scale can stretch, leaves it alone.
+fn scale_to(scale: &mut f32, extent: f32, size: f32) {
+    if size >= 0.0 && extent > 0.0 {
+        *scale = (size / extent).copysign(*scale);
+    }
+}
+
 /// The inspector's children for the rows of the selected entity, holding its
 /// values.
 fn contents(selected: Option<(Rows, Inspected)>) -> Box<dyn SceneList> {
@@ -229,7 +243,7 @@ fn contents(selected: Option<(Rows, Inspected)>) -> Box<dyn SceneList> {
             "Position",
             [("x", Shows::X), ("y", Shows::Y)],
             inspected,
-            Some(rows.entity),
+            rows.entity,
         )
     });
     let size = rows.size.then(|| {
@@ -237,7 +251,7 @@ fn contents(selected: Option<(Rows, Inspected)>) -> Box<dyn SceneList> {
             "Size",
             [("w", Shows::Width), ("h", Shows::Height)],
             inspected,
-            None,
+            rows.entity,
         )
     });
     Box::new(bsn_list! {
@@ -251,12 +265,12 @@ fn contents(selected: Option<(Rows, Inspected)>) -> Box<dyn SceneList> {
 }
 
 /// A label with two values on the right, as in `Position  x -200  y 0`. The
-/// values are fields that edit `edits`, or plain text when it is `None`.
+/// values are fields that edit `edits`.
 fn row(
     label: &'static str,
     [(x, x_shows), (y, y_shows)]: [(&'static str, Shows); 2],
     inspected: Inspected,
-    edits: Option<Entity>,
+    edits: Entity,
 ) -> impl SceneList {
     let x_value = value(x_shows, inspected);
     let y_value = value(y_shows, inspected);
@@ -287,7 +301,7 @@ fn size(aabb: &Aabb, scale: Vec3) -> Vec2 {
 
 /// One value with its axis letter in front, as in `x -200`. The letter's fixed
 /// width lines up the values of the rows.
-fn axis(letter: &'static str, tint: Color, value: Box<dyn Scene>) -> impl Scene {
+fn axis(letter: &'static str, tint: Color, value: impl Scene) -> impl Scene {
     bsn! {
         Node {
             column_gap: px(6),
@@ -304,10 +318,9 @@ fn axis(letter: &'static str, tint: Color, value: Box<dyn Scene>) -> impl Scene 
     }
 }
 
-/// The box of a value, as a field that edits `edits` or as plain text. Both
-/// put the text in the same place.
-fn cell(value: String, shows: Shows, edits: Option<Entity>) -> Box<dyn Scene> {
-    let cell = bsn! {
+/// The field of a value, which edits `edits`.
+fn cell(value: String, shows: Shows, edits: Entity) -> impl Scene {
+    bsn! {
         Node {
             // Wide enough for `-1234.56`.
             width: px(80),
@@ -320,16 +333,7 @@ fn cell(value: String, shows: Shows, edits: Option<Entity>) -> Box<dyn Scene> {
             font_size: px(14.0),
         }
         TextColor(TEXT)
-    };
-    let Some(entity) = edits else {
-        return Box::new(bsn! {
-            @{cell}
-            Text(value)
-        });
-    };
-    Box::new(bsn! {
-        @{cell}
-        Edits(entity)
+        Edits(edits)
         BorderColor::all(field_border(false))
         BackgroundColor(BACKGROUND)
         TextInput
@@ -343,7 +347,7 @@ fn cell(value: String, shows: Shows, edits: Option<Entity>) -> Box<dyn Scene> {
         // Without a tab index, a click inside the field would take its focus away.
         TabIndex(0)
         on(leave_on_key)
-    })
+    }
 }
 
 /// `value` with at most two decimals and no trailing zeros, never `-0`.
@@ -355,7 +359,7 @@ fn number(value: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Aabb, Vec3, number, parse_number, size};
+    use super::{Aabb, Shows, Transform, Vec3, number, parse_number, set_value, size};
 
     #[test]
     fn numbers_show_at_most_two_decimals() {
@@ -379,12 +383,61 @@ mod tests {
 
     #[test]
     fn size_is_the_box_under_the_absolute_scale() {
-        let rectangle =
-            Aabb::from_min_max(Vec3::new(-80.0, -60.0, 0.0), Vec3::new(80.0, 60.0, 0.0));
-        assert_eq!(size(&rectangle, Vec3::ONE).to_array(), [160.0, 120.0]);
+        assert_eq!(size(&rectangle(), Vec3::ONE).to_array(), [160.0, 120.0]);
         assert_eq!(
-            size(&rectangle, Vec3::new(1.5, -0.5, 1.0)).to_array(),
+            size(&rectangle(), Vec3::new(1.5, -0.5, 1.0)).to_array(),
             [240.0, 60.0]
         );
+    }
+
+    /// The Rectangle's box: 160 wide and 120 high.
+    fn rectangle() -> Aabb {
+        Aabb::from_min_max(Vec3::new(-80.0, -60.0, 0.0), Vec3::new(80.0, 60.0, 0.0))
+    }
+
+    /// The transform after setting `shows` to `number` on `transform`.
+    fn set(shows: Shows, number: f32, mut transform: Transform, aabb: &Aabb) -> Transform {
+        set_value(shows, number, &mut transform, Some(aabb));
+        transform
+    }
+
+    #[test]
+    fn a_size_sets_the_scale_that_gives_the_box_that_size() {
+        let wider = set(Shows::Width, 240.0, Transform::default(), &rectangle());
+        assert_eq!(wider.scale, Vec3::new(1.5, 1.0, 1.0));
+        let flatter = set(Shows::Height, 60.0, Transform::default(), &rectangle());
+        assert_eq!(flatter.scale, Vec3::new(1.0, 0.5, 1.0));
+        let gone = set(Shows::Width, 0.0, Transform::default(), &rectangle());
+        assert_eq!(gone.scale, Vec3::new(0.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_size_keeps_a_flipped_scale_flipped() {
+        let flipped = Transform::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let wider = set(Shows::Width, 320.0, flipped, &rectangle());
+        assert_eq!(wider.scale, Vec3::new(-2.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_negative_size_or_a_flat_box_changes_nothing() {
+        let scaled = Transform::from_scale(Vec3::new(1.25, 0.75, 1.0));
+        assert_eq!(set(Shows::Width, -50.0, scaled, &rectangle()), scaled);
+        assert_eq!(set(Shows::Height, -0.5, scaled, &rectangle()), scaled);
+        let line = Aabb::from_min_max(Vec3::new(-80.0, 0.0, 0.0), Vec3::new(80.0, 0.0, 0.0));
+        assert_eq!(set(Shows::Height, 40.0, scaled, &line), scaled);
+        let point = Aabb::from_min_max(Vec3::ZERO, Vec3::ZERO);
+        assert_eq!(set(Shows::Width, 40.0, scaled, &point), scaled);
+    }
+
+    #[test]
+    fn a_position_sets_the_translation_and_nothing_else() {
+        let transform = Transform::from_xyz(1.0, 2.0, 3.0).with_scale(Vec3::new(1.5, 0.5, 1.0));
+        let moved = set(Shows::X, -300.0, transform, &rectangle());
+        assert_eq!(
+            moved,
+            transform.with_translation(Vec3::new(-300.0, 2.0, 3.0))
+        );
+        let moved = set(Shows::Y, 50.0, transform, &rectangle());
+        assert_eq!(moved, transform.with_translation(Vec3::new(1.0, 50.0, 3.0)));
     }
 }
