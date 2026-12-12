@@ -20,6 +20,8 @@ pub const TEXT_MUTED: Color = Color::srgb(0.55, 0.57, 0.62);
 pub const AXIS_X: Color = Color::srgb(0.94, 0.47, 0.47);
 /// The letter of a y value.
 pub const AXIS_Y: Color = Color::srgb(0.53, 0.83, 0.47);
+/// The border of a field without the focus.
+pub const FIELD_BORDER: Color = Color::srgb(0.27, 0.28, 0.32);
 /// Behind the selected row of a list.
 pub const SELECTED: Color = Color::srgb(0.24, 0.38, 0.62);
 
