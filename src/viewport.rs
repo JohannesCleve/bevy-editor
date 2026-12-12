@@ -40,7 +40,9 @@ fn add_scene_camera(
             RenderTarget::Image(images.add(image).into()),
         ))
         .id();
-    commands.entity(add.entity).insert(ViewportNode::new(camera));
+    commands
+        .entity(add.entity)
+        .insert(ViewportNode::new(camera));
 }
 
 /// Keeps one world unit at one logical pixel, as on the window, on any screen.
