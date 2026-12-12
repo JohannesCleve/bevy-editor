@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 
 mod layout;
+mod scene;
+mod viewport;
 
 fn main() {
     App::new()
@@ -17,6 +19,6 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins(layout::plugin)
+        .add_plugins((layout::plugin, scene::plugin, viewport::plugin))
         .run();
 }

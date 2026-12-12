@@ -1,6 +1,9 @@
 //! The editor's layout: one box that fills the window, divided into panels
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+
+use crate::viewport::SceneView;
 
 // The layout's colours.
 const BACKGROUND: Color = Color::srgb(0.08, 0.08, 0.09);
@@ -15,7 +18,10 @@ pub fn plugin(app: &mut App) {
 /// Everything the layout spawns, one entity per entry.
 fn scene() -> impl SceneList {
     bsn_list! {
+        // Draws only the UI. The scene has its own camera in the viewport.
         Camera2d
+        IsDefaultUiCamera
+        RenderLayers::none()
         --
         @root()
     }
@@ -64,6 +70,7 @@ fn root() -> impl Scene {
                 grid_row: GridPlacement::start(2),
             }
             BackgroundColor(VIEWPORT)
+            SceneView
             --
             #BottomPanel
             Node {
