@@ -143,6 +143,13 @@
 //! release, then double-click Circle), tree-out (Circle, the middle of Rectangle,
 //! then release over the Triangle in the viewport), tree-renaming (double-click
 //! Circle, type Ball, then Rectangle into the top quarter of the Ball row).
+//! Below the last row of a group, 10 logical pixels from the row's left end
+//! (left of the inner level's names) or 60 (right of them): tree-out-own
+//! (group, then Triangle into its own bottom quarter at 10), tree-stay-own (the
+//! same at 60), tree-out-last (Rectangle onto the middle of Triangle, then
+//! Rectangle into its own bottom quarter at 10, holding 15 steps, for a picture
+//! at SHOT_AT=5.5 and SHOT_END=10), tree-out-other (group, then Rectangle into
+//! the bottom quarter of Triangle at 10).
 //!
 //! Runs longer than the harness's 7 s need SHOT_END, and SHOT_AT moves the
 //! picture; both are seconds.
@@ -337,6 +344,8 @@ enum Target {
     /// The scene tree's row with this name, or whose rename field holds it, at
     /// this fraction of its height from its top, at its horizontal centre.
     RowAt(&'static str, f32),
+    /// The same, but this many logical pixels right of the row's left end.
+    RowAtX(&'static str, f32, f32),
     /// The bar of the panel with this title.
     Bar(&'static str),
     DockEmpty,
@@ -1025,6 +1034,26 @@ fn plan() -> Vec<Op> {
         ]
         .concat(),
         "tree-root" => tree_drag("Scene", &[at("Circle", MIDDLE), at("Rectangle", MIDDLE)]),
+        "tree-out-own" => [
+            group(),
+            tree_drag("Triangle", &[Target::RowAtX("Triangle", BOTTOM, 10.0)]),
+        ]
+        .concat(),
+        "tree-stay-own" => [
+            group(),
+            tree_drag("Triangle", &[Target::RowAtX("Triangle", BOTTOM, 60.0)]),
+        ]
+        .concat(),
+        "tree-out-last" => [
+            tree_drag("Rectangle", &[at("Triangle", MIDDLE)]),
+            tree_drag_hold("Rectangle", &[Target::RowAtX("Rectangle", BOTTOM, 10.0)], 15),
+        ]
+        .concat(),
+        "tree-out-other" => [
+            group(),
+            tree_drag("Rectangle", &[Target::RowAtX("Triangle", BOTTOM, 10.0)]),
+        ]
+        .concat(),
         "tree-below-group" => [
             group(),
             tree_drag_hold("Rectangle", &[at("Circle", BOTTOM)], 15),
@@ -1215,7 +1244,7 @@ fn drive(
                     .max_by(|a, b| a.1.translation.y.total_cmp(&b.1.translation.y))
                     .map(|(_, t, n)| (t, n))
                     .expect("row"),
-                Target::RowAt(name, _) => {
+                Target::RowAt(name, _) | Target::RowAtX(name, ..) => {
                     let row = tree
                         .iter()
                         .filter_map(|t| children.get(t).ok())
@@ -1280,6 +1309,10 @@ fn drive(
                 Target::DockEmpty => position.y += node.size().y * scale / 2.0 - 40.0,
                 Target::RowAt(_, fraction) => {
                     position.y += (fraction - 0.5) * node.size().y * scale
+                }
+                Target::RowAtX(_, fraction, x) => {
+                    position.y += (fraction - 0.5) * node.size().y * scale;
+                    position.x += x - node.size().x * scale / 2.0;
                 }
                 Target::Field => position.x += node.size().x * scale / 2.0 - 12.0,
                 Target::Close(_) => info!("PROBE close button is {}", node.size() * scale),
