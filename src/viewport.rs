@@ -1,6 +1,6 @@
 //! The view into the edited scene: a camera that draws into a UI panel
 
-use bevy::camera::{ImageRenderTarget, RenderTarget};
+use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::widget::ViewportNode;
@@ -48,16 +48,17 @@ fn add_scene_camera(
 /// Keeps one world unit at one logical pixel, as on the window, on any screen.
 fn match_window_scale(
     window: Single<&Window, With<PrimaryWindow>>,
-    mut targets: Query<&mut RenderTarget, With<SceneCamera>>,
+    mut projections: Query<&mut Projection, With<SceneCamera>>,
 ) {
-    let scale = window.scale_factor();
-    for mut target in &mut targets {
-        if let RenderTarget::Image(ImageRenderTarget { scale_factor, .. }) =
-            target.bypass_change_detection()
-            && *scale_factor != scale
+    // Bevy's viewport picking expects the image to keep a scale factor of 1,
+    // so the projection does the scaling.
+    let scale = 1.0 / window.scale_factor();
+    for mut projection in &mut projections {
+        if let Projection::Orthographic(orthographic) = projection.bypass_change_detection()
+            && orthographic.scale != scale
         {
-            *scale_factor = scale;
-            target.set_changed();
+            orthographic.scale = scale;
+            projection.set_changed();
         }
     }
 }
