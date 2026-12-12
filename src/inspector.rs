@@ -3,7 +3,7 @@
 
 use bevy::camera::primitives::Aabb;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin};
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
@@ -13,7 +13,8 @@ use crate::selection::Selection;
 use crate::theme::{AXIS_X, AXIS_Y, BACKGROUND, FIELD_BORDER, SELECTED, TEXT, TEXT_MUTED, text};
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Editing>()
+    app.add_plugins(TabNavigationPlugin)
+        .init_resource::<Editing>()
         // A field that lost focus writes its text before the rows are rebuilt.
         .add_systems(Update, (write_value, build_inspectors, show_values).chain())
         .add_systems(
@@ -23,7 +24,9 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Marks a UI node that shows the selected entity. This module owns its children.
+/// Tab moves between its fields in reading order.
 #[derive(Component, Default, Clone)]
+#[require(TabGroup)]
 pub struct Inspector;
 
 /// Which entity an inspector shows and which rows it has for it.
