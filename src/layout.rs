@@ -76,28 +76,28 @@ fn root() -> impl Scene {
             BackgroundColor(BAR)
             --
             #LeftDock
-            @panel("Scene", tree)
+            @panel("Scene", bsn! { Node }, tree)
             Node {
                 grid_column: GridPlacement::start(1),
                 grid_row: GridPlacement::start_span(2, 2),
             }
             --
             #Viewport
-            @panel("Viewport", view)
+            @panel("Viewport", bsn! { Node }, view)
             Node {
                 grid_column: GridPlacement::start(2),
                 grid_row: GridPlacement::start(2),
             }
             --
             #BottomPanel
-            @panel("Output", bsn! { Node })
+            @panel("Output", bsn! { Node }, bsn! { Node })
             Node {
                 grid_column: GridPlacement::start(2),
                 grid_row: GridPlacement::start(3),
             }
             --
             #RightDock
-            @panel("Inspector", inspector)
+            @panel("Inspector", bsn! { Node }, inspector)
             Node {
                 grid_column: GridPlacement::start(3),
                 grid_row: GridPlacement::start_span(2, 2),
@@ -106,9 +106,9 @@ fn root() -> impl Scene {
     }
 }
 
-/// A panel: a bar along the top with the panel's title, and `body` filling the
-/// rest. Whatever follows the title in the bar sits at its right end.
-fn panel(title: &'static str, body: impl Scene) -> impl Scene {
+/// A panel: a bar along the top with the panel's title, then `bar` in the rest
+/// of the bar's width and its full height, and `body` filling the rest of the panel.
+fn panel(title: &'static str, bar: impl Scene, body: impl Scene) -> impl Scene {
     bsn! {
         Node {
             flex_direction: FlexDirection::Column,
@@ -118,15 +118,19 @@ fn panel(title: &'static str, body: impl Scene) -> impl Scene {
             Node {
                 height: px(28),
                 align_items: AlignItems::Center,
+                column_gap: px(12),
                 // The same inset as the text of the content below.
                 padding: UiRect::horizontal(px(8)),
             }
             BackgroundColor(PANEL_BAR)
             Children [
                 @text(title, 13.0, TEXT)
+                --
                 Node {
                     flex_grow: 1.0,
+                    align_self: AlignSelf::Stretch,
                 }
+                @{bar}
             ]
             --
             Node {
