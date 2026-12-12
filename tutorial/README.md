@@ -46,7 +46,7 @@ tutorial/tools/check.sh
 
 ## Where the code lives
 
-There is no finished program ahead of the chapters. The series and the editor grow together.
+The series has been paused at chapter 2 since 2026-12-12. The editor in the repository's root has grown on without it since then.
 
-- The repository's root, `Cargo.toml` and `src/`, is the owner's own copy of the reader's project. The owner types it by hand from the chapters, as the series' first reader. An agent never edits it.
+- The repository's root, `Cargo.toml` and `src/`, is the editor itself. Up to chapter 2 the owner typed it by hand from the chapters. Since the pause an agent writes it, one piece at a time as the owner asks, so it no longer matches a step folder.
 - The chapters' code lives in `steps/NN-name/`. The replays write those folders, and nothing else does. Chapter 1's replay starts from an empty folder, and every later replay starts from the previous step folder.

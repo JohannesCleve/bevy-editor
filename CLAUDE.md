@@ -1,13 +1,32 @@
 # A game editor in Bevy
 
-A game editor built with Bevy, shaped like Godot's, and a tutorial series that teaches how to build it. Later the series makes a small game with the editor.
+A game editor built with Bevy, shaped like Godot's. The owner builds it for fun. The fun is in designing the editor and using it, not in typing code.
 
-- `Cargo.toml` and `src/` are the owner's own copy of the editor. The owner types it by hand from the chapters, as the series' first reader. Never edit these files. Explain what to change and let the owner type it.
-- `tutorial/` is the series: one Markdown chapter per file, the reader's project after each chapter in `tutorial/steps/`, and the tools that check it all. The site johannescleve.com reads the chapters from this folder.
+- `Cargo.toml` and `src/` are the editor. The agent writes and tests this code.
+- `tutorial/` is a tutorial series that teaches how to build the editor. It has been paused at chapter 2 since 2026-12-12, and its chapters and step folders describe the editor as it was then. Do not write or change chapters until the owner asks for the series to resume. The site johannescleve.com reads the chapters from this folder.
 
-There is no finished editor ahead of the chapters. The owner names each next piece, and the series and the editor grow together. Do not plan chapters the owner has not asked for.
+## How the editor grows
 
-## Writing the tutorial
+The editor grows one small piece at a time:
+
+1. The owner says what they want next.
+2. The agent builds that piece and nothing more.
+3. The owner tests it in the editor.
+4. The owner says what they want next. The agent may suggest a next feature, and the owner decides.
+
+There is no roadmap. Do not build pieces the owner has not asked for.
+
+Before you hand a piece over, run the editor and look at the result. A build that passes is not enough. Say what you checked and what you did not.
+
+## Rules
+
+- Never write Bevy code from memory. Bevy changes its API every few months. Check every name against the version in use, in the tagged examples and crate sources under `~/.cargo/registry/src/*/bevy-<version>/` and `bevy_*-<version>/`. The same goes for Rust and Cargo.
+- Commit locally when a piece is done. A push needs the owner's yes every time, and so does a redeploy of the site.
+- Ask before downloading anything, new crates included.
+- Commits use Conventional Commits, such as `feat(editor): list the scene's entities in the left panel`, with a body that says why. The author of a commit the agent makes is the GitHub noreply address the existing commits use.
+- Keep personal details out of every file: no email addresses and no home folder paths.
+
+## If the series resumes
 
 Read these before you write or change a chapter:
 
@@ -15,13 +34,4 @@ Read these before you write or change a chapter:
 - [tutorial/tools/README.md](tutorial/tools/README.md) covers the replays and checks. `tutorial/tools/check.sh` must pass before a chapter is done.
 - [tutorial/README.md](tutorial/README.md) covers the files, the front matter and where the code lives.
 
-Then read the newest chapter in full. Its voice is the one to match.
-
-## Rules
-
-- Never write Bevy code from memory. Bevy changes its API every few months. Check every name against the version in use, in the tagged examples and crate sources under `~/.cargo/registry/src/*/bevy-<version>/` and `bevy_*-<version>/`. The same goes for Rust and Cargo.
-- Write one tutorial chapter per go-ahead. The owner reads each chapter and types its code before the next one is written.
-- Commit locally when the work is done. A push needs the owner's yes every time, and so does a redeploy of the site.
-- Ask before downloading anything. The replays run Cargo offline.
-- Commits use Conventional Commits, such as `docs(tutorial): add chapter 1, where the reader opens the editor's window`, with a body that says why. The author of a tutorial commit is the GitHub noreply address the existing tutorial commits use.
-- Keep personal details out of every file: no email addresses and no home folder paths. Outputs in chapters show the work folder as `/path/to/bevy-editor`.
+Then read the newest chapter in full. Its voice is the one to match. Outputs in chapters show the work folder as `/path/to/bevy-editor`.
