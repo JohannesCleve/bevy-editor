@@ -1,6 +1,6 @@
 //! The scene tree: a list of the current scene's entities by name, each renamed
-//! in place by a double-click or by Enter, and moved by dragging its row above
-//! or below another
+//! in place by a double-click or by Enter, and moved by dragging its row above,
+//! below or onto another
 
 use std::ops::Range;
 
@@ -78,8 +78,11 @@ struct Drag {
 enum Place {
     /// Beside the row's entity, just before it.
     Above,
-    /// Beside the row's entity, just after it.
+    /// Beside the row's entity, just after it, or first inside it when rows sit
+    /// under it.
     Below,
+    /// Inside the row's entity, after its children.
+    On,
 }
 
 /// Marks the line that shows where a dragged row would land.
@@ -170,6 +173,7 @@ fn row(row: &Row, selected: bool) -> impl Scene {
             border_radius: BorderRadius::all(px(4)),
         }
         row_background(selected)
+        row_outline(false)
         @{content}
         on(select_row)
         on(drag_row)
@@ -237,6 +241,12 @@ fn row_background(selected: bool) -> BackgroundColor {
     BackgroundColor(if selected { SELECTED } else { Color::NONE })
 }
 
+/// The one place that decides a row's outline, which shows while a drop would
+/// put the dragged entity on the row.
+fn row_outline(on: bool) -> Outline {
+    Outline::new(px(1), px(0), if on { SELECTED } else { Color::NONE })
+}
+
 /// Selects the entity of a row that the primary button clicks, and starts
 /// renaming it on a double-click. A press that dragged its row is no click.
 fn select_row(
@@ -294,6 +304,7 @@ fn drag_row(
 fn aim_at_row(
     over: On<PointerDragOver>,
     rows: Query<&RowFor>,
+    scenes: Res<Scenes>,
     listed: Res<Listed>,
     mut dragging: ResMut<Dragging>,
 ) {
@@ -302,7 +313,8 @@ fn aim_at_row(
         && let Ok(&RowFor(target)) = rows.get(over.event_target())
     {
         // The UI backend measures from -0.5 at a node's top to 0.5 at its bottom.
-        let place = place(over.hit.position.map_or(0.0, |p| p.y));
+        let height = over.hit.position.map_or(0.0, |p| p.y);
+        let place = place(height, scenes.current() == Some(target));
         let aim = destination(&listed.0, drag.entity, target, place).map(|_| (target, place));
         dragging.set_if_neq(Dragging(Some(Drag { aim, ..drag })));
     }
@@ -356,12 +368,17 @@ fn drop_row(
 }
 
 /// The place in a row for the pointer at `height`, from -0.5 at the row's top to
-/// 0.5 at its bottom.
-fn place(height: f32) -> Place {
-    if height < 0.0 {
+/// 0.5 at its bottom: above in the top quarter, below in the bottom quarter and
+/// on it between. The `root`'s row is all on, since nothing sits beside the root.
+fn place(height: f32, root: bool) -> Place {
+    if root {
+        Place::On
+    } else if height < -0.25 {
         Place::Above
-    } else {
+    } else if height > 0.25 {
         Place::Below
+    } else {
+        Place::On
     }
 }
 
@@ -381,21 +398,29 @@ fn destination(
     if subtree(rows, from).contains(&to) {
         return None;
     }
-    // The nearest row above that sits one level up is the parent's.
-    let parent = rows[..to]
-        .iter()
-        .rposition(|row| row.depth + 1 == rows[to].depth)?;
-    let others: Vec<Entity> = subtree(rows, parent)
-        .map(|i| &rows[i])
-        .filter(|row| row.depth == rows[parent].depth + 1 && row.entity != dragged)
-        .map(|row| row.entity)
-        .collect();
-    let beside = others.iter().position(|&entity| entity == target)?;
-    let index = match place {
-        Place::Above => beside,
-        Place::Below => beside + 1,
+    // The entities one level inside the entity in row `parent`, but the dragged one.
+    let others = |parent: usize| -> Vec<Entity> {
+        subtree(rows, parent)
+            .map(|i| &rows[i])
+            .filter(|row| row.depth == rows[parent].depth + 1 && row.entity != dragged)
+            .map(|row| row.entity)
+            .collect()
     };
-    Some((rows[parent].entity, index))
+    let beside = |after: usize| {
+        // The nearest row above that sits one level up is the parent's.
+        let parent = rows[..to]
+            .iter()
+            .rposition(|row| row.depth + 1 == rows[to].depth)?;
+        let index = others(parent).iter().position(|&entity| entity == target)? + after;
+        Some((rows[parent].entity, index))
+    };
+    match place {
+        Place::Above => beside(0),
+        // The line below a row with rows under it is the top of the first of them.
+        Place::Below if subtree(rows, to).len() > 1 => Some((target, 0)),
+        Place::Below => beside(1),
+        Place::On => Some((target, others(to).len())),
+    }
 }
 
 /// The rows of the entity in row `index` and of everything inside it.
@@ -503,18 +528,22 @@ fn highlight_rows(selection: Res<Selection>, mut rows: Query<(&RowFor, &mut Back
     }
 }
 
-/// Puts the drop line on the top or bottom edge of the row that a dragged row
-/// aims at, from where the row's text starts to its right end, or hides it.
+/// Outlines the row that a dragged row aims on, or puts the drop line on the top
+/// or bottom edge of the row it aims above or below, from where the row's text
+/// starts to its right end.
 fn show_drop(
     dragging: Res<Dragging>,
     listed: Res<Listed>,
-    rows: Query<(&RowFor, &UiGlobalTransform, &ComputedNode)>,
+    mut rows: Query<(&RowFor, &UiGlobalTransform, &ComputedNode, &mut Outline)>,
     mut line: Single<&mut Node, With<DropLine>>,
 ) {
     let aim = dragging.0.and_then(|drag| drag.aim);
+    for (&RowFor(entity), .., mut outline) in &mut rows {
+        *outline = row_outline(aim == Some((entity, Place::On)));
+    }
     let edge = aim.and_then(|(target, place)| {
         let depth = listed.0.iter().find(|row| row.entity == target)?.depth;
-        let (_, transform, node) = rows.iter().find(|(row, ..)| row.0 == target)?;
+        let (_, transform, node, _) = rows.iter().find(|(row, ..)| row.0 == target)?;
         let scale = node.inverse_scale_factor();
         let size = node.size() * scale;
         let top_left = transform.translation * scale - size / 2.0;
@@ -523,6 +552,7 @@ fn show_drop(
         let y = match place {
             Place::Above => top_left.y,
             Place::Below => top_left.y + size.y,
+            Place::On => return None,
         };
         Some((top_left.x + start, y, size.x - start))
     });
@@ -554,11 +584,21 @@ mod tests {
     }
 
     #[test]
-    fn the_top_half_of_a_row_is_above_and_the_bottom_half_below() {
-        assert_eq!(place(-0.5), Place::Above);
-        assert_eq!(place(-0.01), Place::Above);
-        assert_eq!(place(0.0), Place::Below);
-        assert_eq!(place(0.5), Place::Below);
+    fn a_row_is_above_in_its_top_quarter_below_in_its_bottom_quarter_on_between() {
+        assert_eq!(place(-0.5, false), Place::Above);
+        assert_eq!(place(-0.26, false), Place::Above);
+        assert_eq!(place(-0.25, false), Place::On);
+        assert_eq!(place(0.0, false), Place::On);
+        assert_eq!(place(0.25, false), Place::On);
+        assert_eq!(place(0.26, false), Place::Below);
+        assert_eq!(place(0.5, false), Place::Below);
+    }
+
+    #[test]
+    fn the_root_row_is_on_all_over() {
+        for height in [-0.5, -0.3, 0.0, 0.3, 0.5] {
+            assert_eq!(place(height, true), Place::On);
+        }
     }
 
     /// A scene like the sample, with a Dot inside the Circle.
@@ -645,8 +685,25 @@ mod tests {
     fn a_drop_at_its_own_place_changes_nothing() {
         use Place::*;
         let unchanged = ["Scene", "  Circle", "    Dot", "  Rectangle", "  Triangle"];
-        assert_eq!(drop("Rectangle", Below, "Circle").unwrap(), unchanged);
         assert_eq!(drop("Rectangle", Above, "Triangle").unwrap(), unchanged);
+        assert_eq!(drop("Triangle", Below, "Rectangle").unwrap(), unchanged);
+        assert_eq!(drop("Dot", Below, "Circle").unwrap(), unchanged);
+    }
+
+    #[test]
+    fn a_drop_below_a_row_with_rows_under_it_moves_first_inside_it() {
+        use Place::*;
+        let first = drop("Rectangle", Below, "Circle");
+        assert_eq!(
+            first.unwrap(),
+            [
+                "Scene",
+                "  Circle",
+                "    Rectangle",
+                "    Dot",
+                "  Triangle"
+            ]
+        );
     }
 
     #[test]
@@ -671,13 +728,41 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_on_a_row_moves_after_its_children() {
+        use Place::*;
+        let grouped = drop("Triangle", On, "Circle");
+        assert_eq!(
+            grouped.unwrap(),
+            [
+                "Scene",
+                "  Circle",
+                "    Dot",
+                "    Triangle",
+                "  Rectangle"
+            ]
+        );
+        let ungrouped = drop("Dot", On, "Scene");
+        assert_eq!(
+            ungrouped.unwrap(),
+            ["Scene", "  Circle", "  Rectangle", "  Triangle", "  Dot"]
+        );
+        let last = drop("Circle", On, "Scene");
+        assert_eq!(
+            last.unwrap(),
+            ["Scene", "  Rectangle", "  Triangle", "  Circle", "    Dot"]
+        );
+        let unchanged = ["Scene", "  Circle", "    Dot", "  Rectangle", "  Triangle"];
+        assert_eq!(drop("Dot", On, "Circle").unwrap(), unchanged);
+    }
+
+    #[test]
     fn nothing_lands_at_itself_inside_itself_or_beside_the_root() {
         use Place::*;
-        for place in [Above, Below] {
+        for place in [Above, Below, On] {
             assert_eq!(drop("Circle", place, "Circle"), None);
             assert_eq!(drop("Circle", place, "Dot"), None);
-            assert_eq!(drop("Triangle", place, "Scene"), None);
             assert_eq!(drop("Scene", place, "Circle"), None);
         }
+        assert_eq!(drop("Triangle", Above, "Scene"), None);
     }
 }
