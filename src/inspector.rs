@@ -1,10 +1,10 @@
 //! The inspector: the selected entity's name, position and size, with fields
-//! that edit the position and size
+//! that edit the position and size, by typing or by dragging
 
 use bevy::camera::primitives::Aabb;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin};
-use bevy::input_focus::{FocusedInput, InputFocus};
+use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
@@ -15,13 +15,18 @@ use crate::theme::{AXIS_X, AXIS_Y, BACKGROUND, FIELD_BORDER, SELECTED, TEXT, TEX
 pub fn plugin(app: &mut App) {
     app.add_plugins(TabNavigationPlugin)
         .init_resource::<Editing>()
+        .init_resource::<Dragging>()
         // A field that lost focus writes its text before the rows are rebuilt.
         .add_systems(Update, (write_value, build_inspectors, show_values).chain())
         .add_systems(
             Update,
-            outline_fields.run_if(resource_changed::<InputFocus>),
+            outline_fields
+                .run_if(resource_changed::<InputFocus>.or_eager(resource_changed::<Dragging>)),
         );
 }
+
+/// How far in logical pixels a press must move before it drags a number.
+const DRAG_THRESHOLD: f32 = 3.0;
 
 /// Marks a UI node that shows the selected entity. This module owns its children.
 /// Tab moves between its fields in reading order.
@@ -57,6 +62,20 @@ struct Edits(Entity);
 /// writes its text or Escape drops it.
 #[derive(Resource, Default)]
 struct Editing(Option<Entity>);
+
+/// The press on a field without the focus, if any, which drags its number.
+#[derive(Resource, Default)]
+struct Dragging(Option<Press>);
+
+/// A press on a field: the field, what it edits, the value when the press began,
+/// and how far right of the press the drag began, once it has.
+struct Press {
+    field: Entity,
+    shows: Shows,
+    entity: Entity,
+    start: f32,
+    from: Option<f32>,
+}
 
 /// What the inspector reads from the selected entity.
 type Inspected<'a> = (Option<&'a Name>, Option<&'a Transform>, Option<&'a Aabb>);
@@ -171,14 +190,101 @@ fn leave_on_key(
     }
 }
 
-/// Outlines the field with the focus in the selection colour and every other
-/// field quietly.
+/// Starts a press of the primary button on a field without the focus. The press
+/// takes the focus from any other field, which writes that field.
+fn press_number(
+    press: On<PointerPress>,
+    holders: Query<&Children>,
+    fields: Query<(&Shows, &Edits)>,
+    entities: Query<(&Transform, Option<&Aabb>)>,
+    mut dragging: ResMut<Dragging>,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    if let Some(&field) = holders
+        .get(press.event_target())
+        .ok()
+        .and_then(|c| c.first())
+        && let Ok((&shows, &Edits(entity))) = fields.get(field)
+        && let Ok((&transform, aabb)) = entities.get(entity)
+    {
+        let start = amount(shows, transform, aabb);
+        dragging.0 = Some(Press {
+            field,
+            shows,
+            entity,
+            start,
+            from: None,
+        });
+    }
+}
+
+/// Sets the pressed field's value from how far the press has moved.
+fn drag_number(
+    drag: On<PointerDrag>,
+    mut dragging: ResMut<Dragging>,
+    mut entities: Query<(&mut Transform, Option<&Aabb>)>,
+) {
+    if drag.button != PointerButton::Primary {
+        return;
+    }
+    let Some(press) = dragging.0.as_mut() else {
+        return;
+    };
+    let Some((from, number)) = dragged(press.shows, press.start, press.from, drag.distance) else {
+        return;
+    };
+    press.from = Some(from);
+    if let Ok((mut transform, aabb)) = entities.get_mut(press.entity) {
+        set_value(press.shows, number, &mut transform, aabb);
+    }
+}
+
+/// Gives a pressed field the focus, with its text all selected, when the press
+/// ends on it without having dragged.
+fn click_number(
+    click: On<PointerClick>,
+    mut dragging: ResMut<Dragging>,
+    mut focus: ResMut<InputFocus>,
+) {
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    if let Some(Press {
+        field, from: None, ..
+    }) = dragging.0.take()
+    {
+        // Unlike `Pressed`, this cause selects the text at once.
+        focus.set(field, FocusCause::Navigated);
+    }
+}
+
+/// Ends a drag wherever the pointer lets go. Bevy sends the click first.
+fn end_drag(end: On<PointerDragEnd>, mut dragging: ResMut<Dragging>) {
+    if end.button == PointerButton::Primary {
+        dragging.0 = None;
+    }
+}
+
+/// Outlines the field with the focus, or the one being dragged, in the
+/// selection colour and every other field quietly. Only the field with the
+/// focus takes the pointer. Any other passes it to its holder, which drags it.
 fn outline_fields(
     focus: Res<InputFocus>,
-    mut fields: Query<(Entity, &mut BorderColor), With<Edits>>,
+    dragging: Res<Dragging>,
+    mut fields: Query<(Entity, &mut BorderColor, &mut Pickable), With<Edits>>,
 ) {
-    for (field, mut border) in &mut fields {
-        *border = BorderColor::all(field_border(focus.get() == Some(field)));
+    let dragged = dragging.0.as_ref().filter(|press| press.from.is_some());
+    for (field, mut border, mut pickable) in &mut fields {
+        let focused = focus.get() == Some(field);
+        let lit = focused || dragged.is_some_and(|press| press.field == field);
+        border.set_if_neq(BorderColor::all(field_border(lit)));
+        pickable.set_if_neq(if focused {
+            Pickable::default()
+        } else {
+            Pickable::IGNORE
+        });
     }
 }
 
@@ -199,15 +305,37 @@ fn parse_number(text: &str) -> Option<f32> {
 
 /// The text of one value of the selected entity.
 fn value(shows: Shows, (name, transform, aabb): Inspected) -> String {
-    let transform = transform.copied().unwrap_or_default();
-    let size = aabb.map_or(Vec2::ZERO, |aabb| size(aabb, transform.scale));
     match shows {
         Shows::Name => name.map_or("(unnamed)", Name::as_str).to_string(),
-        Shows::X => number(transform.translation.x),
-        Shows::Y => number(transform.translation.y),
-        Shows::Width => number(size.x),
-        Shows::Height => number(size.y),
+        _ => number(amount(shows, transform.copied().unwrap_or_default(), aabb)),
     }
+}
+
+/// One number of an entity with the bounding box `aabb`. The name has none.
+fn amount(shows: Shows, transform: Transform, aabb: Option<&Aabb>) -> f32 {
+    let size = aabb.map_or(Vec2::ZERO, |aabb| size(aabb, transform.scale));
+    match shows {
+        Shows::X => transform.translation.x,
+        Shows::Y => transform.translation.y,
+        Shows::Width => size.x,
+        Shows::Height => size.y,
+        Shows::Name => 0.0,
+    }
+}
+
+/// The value of a number dragged from `start` by a press that has moved
+/// `distance` logical pixels, one unit per pixel to the right, and how far right
+/// of the press the drag began. The drag begins once the press has moved
+/// `DRAG_THRESHOLD`, at `from` if it already has. None while the press is still
+/// a click. A size stops at zero.
+fn dragged(shows: Shows, start: f32, from: Option<f32>, distance: Vec2) -> Option<(f32, f32)> {
+    let from = from.or((distance.length() >= DRAG_THRESHOLD).then_some(distance.x))?;
+    let number = start + (distance.x - from).round();
+    let number = match shows {
+        Shows::Width | Shows::Height => number.max(0.0),
+        _ => number,
+    };
+    Some((from, number))
 }
 
 /// Sets one value of an entity with the bounding box `aabb` to `number`. A size
@@ -321,35 +449,44 @@ fn axis(letter: &'static str, tint: Color, value: impl Scene) -> impl Scene {
     }
 }
 
-/// The field of a value, which edits `edits`.
+/// The field of a value, which edits `edits`, in a holder that drags its number
+/// while it has no focus.
 fn cell(value: String, shows: Shows, edits: Entity) -> impl Scene {
     bsn! {
-        Node {
-            // Wide enough for `-1234.56`.
-            width: px(80),
-            border: UiRect::all(px(1)),
-            padding: UiRect::axes(px(5), px(3)),
-            border_radius: BorderRadius::all(px(4)),
-        }
-        shows
-        TextFont {
-            font_size: px(14.0),
-        }
-        TextColor(TEXT)
-        Edits(edits)
-        BorderColor::all(field_border(false))
-        BackgroundColor(BACKGROUND)
-        TextInput
-        EditableText::new(value)
-        TextLayout::no_wrap()
-        TextCursorStyle {
-            color: TEXT,
-            selection_color: SELECTED,
-        }
-        SelectAllOnFocus
-        // Without a tab index, a click inside the field would take its focus away.
-        TabIndex(0)
-        on(leave_on_key)
+        Node
+        on(press_number)
+        on(drag_number)
+        on(click_number)
+        on(end_drag)
+        Children [
+            Node {
+                // Wide enough for `-1234.56`.
+                width: px(80),
+                border: UiRect::all(px(1)),
+                padding: UiRect::axes(px(5), px(3)),
+                border_radius: BorderRadius::all(px(4)),
+            }
+            shows
+            TextFont {
+                font_size: px(14.0),
+            }
+            TextColor(TEXT)
+            Edits(edits)
+            BorderColor::all(field_border(false))
+            BackgroundColor(BACKGROUND)
+            Pickable::IGNORE
+            TextInput
+            EditableText::new(value)
+            TextLayout::no_wrap()
+            TextCursorStyle {
+                color: TEXT,
+                selection_color: SELECTED,
+            }
+            SelectAllOnFocus
+            // Without a tab index, a click inside the field would take its focus away.
+            TabIndex(0)
+            on(leave_on_key)
+        ]
     }
 }
 
@@ -362,7 +499,59 @@ fn number(value: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Aabb, Shows, Transform, Vec3, number, parse_number, set_value, size};
+    use super::{
+        Aabb, Shows, Transform, Vec2, Vec3, dragged, number, parse_number, set_value, size,
+    };
+
+    /// The value of `shows` dragged from `start` through each point of `path`,
+    /// given as the distance to the right of the press, as `drag_number` steps
+    /// through them. None while the press is still a click.
+    fn drag(shows: Shows, start: f32, path: &[f32]) -> Option<f32> {
+        let mut from = None;
+        let mut value = None;
+        for &x in path {
+            if let Some((began, number)) = dragged(shows, start, from, Vec2::new(x, 0.0)) {
+                from = Some(began);
+                value = Some(number);
+            }
+        }
+        value
+    }
+
+    #[test]
+    fn a_press_that_moves_less_than_three_pixels_is_a_click() {
+        assert_eq!(drag(Shows::X, -200.0, &[1.0, 2.0, -2.9]), None);
+        assert_eq!(drag(Shows::X, -200.0, &[2.0, 3.0]), Some(-200.0));
+        assert_eq!(dragged(Shows::X, -200.0, None, Vec2::new(2.0, 2.0)), None);
+    }
+
+    #[test]
+    fn a_drag_counts_from_where_it_began_without_a_jump() {
+        assert_eq!(drag(Shows::X, -200.0, &[3.0, 4.0]), Some(-199.0));
+        assert_eq!(drag(Shows::X, -200.0, &[3.0, 53.0]), Some(-150.0));
+        assert_eq!(drag(Shows::X, -200.0, &[-3.0, -123.0]), Some(-320.0));
+        // Begun on a diagonal, the drag counts only the move to the right.
+        let begun = dragged(Shows::Y, 0.0, None, Vec2::new(2.0, 2.5));
+        assert_eq!(begun, Some((2.0, 0.0)));
+        let later = dragged(Shows::Y, 0.0, Some(2.0), Vec2::new(12.0, 40.0));
+        assert_eq!(later, Some((2.0, 10.0)));
+    }
+
+    #[test]
+    fn a_drag_adds_whole_pixels_and_keeps_the_fraction() {
+        assert_eq!(drag(Shows::X, 12.25, &[3.0, 13.4]), Some(22.25));
+        assert_eq!(drag(Shows::X, 12.25, &[3.0, 13.6]), Some(23.25));
+    }
+
+    #[test]
+    fn a_dragged_size_stops_at_zero_and_comes_back() {
+        assert_eq!(drag(Shows::Width, 160.0, &[-3.0, -300.0]), Some(0.0));
+        assert_eq!(
+            drag(Shows::Height, 160.0, &[-3.0, -300.0, -103.0]),
+            Some(60.0)
+        );
+        assert_eq!(drag(Shows::X, 160.0, &[-3.0, -300.0]), Some(-137.0));
+    }
 
     #[test]
     fn numbers_show_at_most_two_decimals() {
