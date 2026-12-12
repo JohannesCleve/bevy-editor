@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::selection::Selection;
-use crate::theme::{AXIS_X, AXIS_Y, TEXT, TEXT_MUTED};
+use crate::theme::{AXIS_X, AXIS_Y, TEXT, TEXT_MUTED, text};
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, inspect_selection);
@@ -86,18 +86,6 @@ fn axis(letter: &'static str, value: f32, tint: Color) -> impl Scene {
             column_gap: px(6),
         }
         Children [ @text(letter, 14.0, tint) -- @text(value, 14.0, TEXT) ]
-    }
-}
-
-/// A line of text in the editor's font.
-fn text(text: impl Into<String>, size: f32, color: Color) -> impl Scene {
-    let text = text.into();
-    bsn! {
-        Text(text)
-        TextFont {
-            font_size: px(size),
-        }
-        TextColor(color)
     }
 }
 

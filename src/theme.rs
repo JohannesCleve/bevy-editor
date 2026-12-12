@@ -1,4 +1,4 @@
-//! The editor's colours, in one place so every panel agrees
+//! The editor's colours and text, in one place so every panel agrees
 
 use bevy::prelude::*;
 
@@ -6,6 +6,8 @@ use bevy::prelude::*;
 pub const BACKGROUND: Color = Color::srgb(0.08, 0.08, 0.09);
 /// The bar along the top of the window.
 pub const BAR: Color = Color::srgb(0.2, 0.21, 0.24);
+/// The bar along the top of a panel, with the panel's name.
+pub const PANEL_BAR: Color = Color::srgb(0.19, 0.2, 0.23);
 /// The docks and the bottom panel.
 pub const DOCK: Color = Color::srgb(0.16, 0.17, 0.2);
 /// Behind the edited scene.
@@ -20,3 +22,15 @@ pub const AXIS_X: Color = Color::srgb(0.94, 0.47, 0.47);
 pub const AXIS_Y: Color = Color::srgb(0.53, 0.83, 0.47);
 /// Behind the selected row of a list.
 pub const SELECTED: Color = Color::srgb(0.24, 0.38, 0.62);
+
+/// A line of text in the editor's font.
+pub fn text(text: impl Into<String>, size: f32, color: Color) -> impl Scene {
+    let text = text.into();
+    bsn! {
+        Text(text)
+        TextFont {
+            font_size: px(size),
+        }
+        TextColor(color)
+    }
+}

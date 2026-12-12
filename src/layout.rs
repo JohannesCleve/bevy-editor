@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::inspector::Inspector;
 use crate::scene_tree::SceneTree;
-use crate::theme::{BACKGROUND, BAR, DOCK, VIEWPORT};
+use crate::theme::{BACKGROUND, BAR, DOCK, PANEL_BAR, TEXT, VIEWPORT, text};
 use crate::viewport::SceneView;
 
 pub fn plugin(app: &mut App) {
@@ -26,6 +26,27 @@ fn scene() -> impl SceneList {
 
 /// The box that fills the window and holds every panel.
 fn root() -> impl Scene {
+    let tree = bsn! {
+        Node {
+            flex_direction: FlexDirection::Column,
+            // The rows pad themselves, so a highlight leaves room around its text.
+            padding: UiRect::all(px(4)),
+        }
+        SceneTree
+    };
+    let view = bsn! {
+        BackgroundColor(VIEWPORT)
+        SceneView
+    };
+    let inspector = bsn! {
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(12),
+            // The same inset as the text of the left dock's rows.
+            padding: UiRect::all(px(8)),
+        }
+        Inspector
+    };
     bsn! {
         #Root
         Node {
@@ -55,42 +76,63 @@ fn root() -> impl Scene {
             BackgroundColor(BAR)
             --
             #LeftDock
+            @panel("Scene", tree)
             Node {
                 grid_column: GridPlacement::start(1),
                 grid_row: GridPlacement::start_span(2, 2),
-                flex_direction: FlexDirection::Column,
-                // The rows pad themselves, so a highlight leaves room around its text.
-                padding: UiRect::all(px(4)),
             }
-            BackgroundColor(DOCK)
-            SceneTree
             --
             #Viewport
+            @panel("Viewport", view)
             Node {
                 grid_column: GridPlacement::start(2),
                 grid_row: GridPlacement::start(2),
             }
-            BackgroundColor(VIEWPORT)
-            SceneView
             --
             #BottomPanel
+            @panel("Output", bsn! { Node })
             Node {
                 grid_column: GridPlacement::start(2),
                 grid_row: GridPlacement::start(3),
             }
-            BackgroundColor(DOCK)
             --
             #RightDock
+            @panel("Inspector", inspector)
             Node {
                 grid_column: GridPlacement::start(3),
                 grid_row: GridPlacement::start_span(2, 2),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12),
-                // The same inset as the text of the left dock's rows.
-                padding: UiRect::all(px(8)),
             }
-            BackgroundColor(DOCK)
-            Inspector
+        ]
+    }
+}
+
+/// A panel: a bar along the top with the panel's title, and `body` filling the
+/// rest. Whatever follows the title in the bar sits at its right end.
+fn panel(title: &'static str, body: impl Scene) -> impl Scene {
+    bsn! {
+        Node {
+            flex_direction: FlexDirection::Column,
+        }
+        BackgroundColor(DOCK)
+        Children [
+            Node {
+                height: px(28),
+                align_items: AlignItems::Center,
+                // The same inset as the text of the content below.
+                padding: UiRect::horizontal(px(8)),
+            }
+            BackgroundColor(PANEL_BAR)
+            Children [
+                @text(title, 13.0, TEXT)
+                Node {
+                    flex_grow: 1.0,
+                }
+            ]
+            --
+            Node {
+                flex_grow: 1.0,
+            }
+            @{body}
         ]
     }
 }
