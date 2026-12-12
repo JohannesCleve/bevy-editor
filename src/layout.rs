@@ -38,7 +38,6 @@ fn root() -> impl Scene {
                 GridTrack::px(40.0),
                 GridTrack::flex(1.0),
                 GridTrack::px(200.0),
-                GridTrack::px(24.0),
             ],
             row_gap: px(2),
             column_gap: px(2),
@@ -77,13 +76,6 @@ fn root() -> impl Scene {
             Node {
                 grid_column: GridPlacement::start(3),
                 grid_row: GridPlacement::start_span(2, 2),
-            }
-            BackgroundColor(DOCK)
-            --
-            #StatusBar
-            Node {
-                grid_column: GridPlacement::start(1),
-                grid_row: GridPlacement::start(4)
             }
             BackgroundColor(DOCK)
         ]
