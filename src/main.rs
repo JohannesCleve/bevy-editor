@@ -4,6 +4,7 @@ mod layout;
 mod scene;
 mod scene_tree;
 mod selection;
+mod theme;
 mod viewport;
 
 fn main() {

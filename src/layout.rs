@@ -4,13 +4,8 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
 use crate::scene_tree::SceneTree;
+use crate::theme::{BACKGROUND, BAR, DOCK, VIEWPORT};
 use crate::viewport::SceneView;
-
-// The layout's colours.
-const BACKGROUND: Color = Color::srgb(0.08, 0.08, 0.09);
-const BAR: Color = Color::srgb(0.2, 0.21, 0.24);
-const DOCK: Color = Color::srgb(0.16, 0.17, 0.2);
-const VIEWPORT: Color = Color::srgb(0.11, 0.12, 0.14);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, scene.spawn());

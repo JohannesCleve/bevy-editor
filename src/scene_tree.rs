@@ -4,9 +4,7 @@ use bevy::prelude::*;
 
 use crate::scene::SceneRoot;
 use crate::selection::Selection;
-
-const TEXT: Color = Color::srgb(0.86, 0.87, 0.9);
-const SELECTED: Color = Color::srgb(0.24, 0.38, 0.62);
+use crate::theme::{SELECTED, TEXT};
 
 pub fn plugin(app: &mut App) {
     app.add_observer(clear_on_click)
