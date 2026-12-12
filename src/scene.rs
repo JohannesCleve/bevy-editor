@@ -39,6 +39,19 @@ impl Scenes {
             self.current = index;
         }
     }
+
+    /// Removes the open scene with this root. The current scene stays current;
+    /// when it is the one closed, its right neighbour becomes current, or its
+    /// left one when it was the last. Does nothing for a root that is not open.
+    pub fn close(&mut self, root: Entity) {
+        let Some(index) = self.roots.iter().position(|&r| r == root) else {
+            return;
+        };
+        self.roots.remove(index);
+        if index < self.current || self.current == self.roots.len() {
+            self.current = self.current.saturating_sub(1);
+        }
+    }
 }
 
 /// What every scene's root has. Its children inherit their place and
@@ -102,7 +115,7 @@ fn spawn_shapes(
 
 #[cfg(test)]
 mod tests {
-    use super::{Scenes, World};
+    use super::{Entity, Scenes, World};
 
     #[test]
     fn opening_adds_at_the_end_and_makes_current() {
@@ -127,6 +140,69 @@ mod tests {
         scenes.show(closed);
         assert_eq!(scenes.current(), Some(a));
         assert_eq!(scenes.roots(), [a, b]);
+    }
+
+    /// Opens one scene per root, in order, and makes `current` current.
+    fn scenes(roots: &[Entity], current: Entity) -> Scenes {
+        let mut scenes = Scenes::default();
+        for &root in roots {
+            scenes.open(root);
+        }
+        scenes.show(current);
+        scenes
+    }
+
+    #[test]
+    fn closing_another_scene_keeps_the_current_one() {
+        let mut world = World::new();
+        let [a, b, c] = [(); 3].map(|_| world.spawn_empty().id());
+        let mut scenes = scenes(&[a, b, c], b);
+        scenes.close(a);
+        assert_eq!(scenes.roots(), [b, c]);
+        assert_eq!(scenes.current(), Some(b));
+        scenes.close(c);
+        assert_eq!(scenes.roots(), [b]);
+        assert_eq!(scenes.current(), Some(b));
+    }
+
+    #[test]
+    fn closing_the_current_scene_makes_its_right_neighbour_current() {
+        let mut world = World::new();
+        let [a, b, c] = [(); 3].map(|_| world.spawn_empty().id());
+        let mut scenes = scenes(&[a, b, c], b);
+        scenes.close(b);
+        assert_eq!(scenes.roots(), [a, c]);
+        assert_eq!(scenes.current(), Some(c));
+    }
+
+    #[test]
+    fn closing_the_current_last_scene_makes_its_left_neighbour_current() {
+        let mut world = World::new();
+        let [a, b] = [(); 2].map(|_| world.spawn_empty().id());
+        let mut scenes = scenes(&[a, b], b);
+        scenes.close(b);
+        assert_eq!(scenes.roots(), [a]);
+        assert_eq!(scenes.current(), Some(a));
+    }
+
+    #[test]
+    fn closing_the_only_scene_leaves_none_current() {
+        let mut world = World::new();
+        let a = world.spawn_empty().id();
+        let mut scenes = scenes(&[a], a);
+        scenes.close(a);
+        assert!(scenes.roots().is_empty());
+        assert_eq!(scenes.current(), None);
+    }
+
+    #[test]
+    fn closing_a_scene_that_is_not_open_does_nothing() {
+        let mut world = World::new();
+        let [a, b, closed] = [(); 3].map(|_| world.spawn_empty().id());
+        let mut scenes = scenes(&[a, b], a);
+        scenes.close(closed);
+        assert_eq!(scenes.roots(), [a, b]);
+        assert_eq!(scenes.current(), Some(a));
     }
 
     #[test]

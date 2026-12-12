@@ -1,4 +1,5 @@
-//! The scene tabs: one tab per open scene, and a button that opens a new one
+//! The scene tabs: one tab per open scene with a button that closes it, and a
+//! button that opens a new one
 
 use bevy::prelude::*;
 
@@ -16,6 +17,10 @@ pub struct SceneTabs;
 /// Names the scene root that a tab stands for.
 #[derive(Component, FromTemplate, Clone, Copy)]
 struct TabFor(Entity);
+
+/// Names the scene root that a tab's close button closes.
+#[derive(Component, FromTemplate, Clone, Copy)]
+struct CloseFor(Entity);
 
 /// One tab: which scene's root it stands for, its name, and whether it is current.
 #[derive(PartialEq)]
@@ -63,7 +68,8 @@ fn list_tabs(
     *last = tabs;
 }
 
-/// One tab. The current one has the viewport's colour, so it joins the view below.
+/// One tab with its close button. The current one has the viewport's colour,
+/// so it joins the view below.
 fn tab(tab: &Tab) -> impl Scene {
     let root = tab.root;
     let name = tab.name.clone();
@@ -76,11 +82,25 @@ fn tab(tab: &Tab) -> impl Scene {
         TabFor(root)
         Node {
             align_items: AlignItems::Center,
-            padding: UiRect::horizontal(px(12)),
+            column_gap: px(4),
+            // The close button's own width pads the right.
+            padding: UiRect::new(px(12), px(4), px(0), px(0)),
         }
         BackgroundColor(background)
         on(show_tab)
-        Children [ @text(name, 13.0, color) ]
+        Children [
+            @text(name, 13.0, color)
+            --
+            Node {
+                width: px(20),
+                align_self: AlignSelf::Stretch,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+            }
+            CloseFor(root)
+            on(close_tab)
+            Children [ @text("x", 13.0, TEXT_MUTED) ]
+        ]
     }
 }
 
@@ -110,12 +130,65 @@ fn show_tab(click: On<PointerClick>, tabs: Query<&TabFor>, mut scenes: ResMut<Sc
     }
 }
 
-/// Opens a new empty scene, named after how many scenes are then open.
-fn open_scene(click: On<PointerClick>, mut commands: Commands, mut scenes: ResMut<Scenes>) {
+/// Closes a scene and despawns its entities when the primary button clicks
+/// its tab's close button.
+fn close_tab(
+    mut click: On<PointerClick>,
+    buttons: Query<&CloseFor>,
+    mut commands: Commands,
+    mut scenes: ResMut<Scenes>,
+) {
     if click.button != PointerButton::Primary {
         return;
     }
-    let name = format!("Scene {}", scenes.roots().len() + 1);
-    let root = commands.spawn(scene::root(name)).id();
+    if let Ok(&CloseFor(root)) = buttons.get(click.event_target()) {
+        scenes.close(root);
+        commands.entity(root).despawn();
+        // A click on the close button is not a click on its tab.
+        click.propagate(false);
+    }
+}
+
+/// Opens a new empty scene with the first name no open scene has.
+fn open_scene(
+    click: On<PointerClick>,
+    mut commands: Commands,
+    mut scenes: ResMut<Scenes>,
+    names: Query<&Name>,
+) {
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    let taken: Vec<&str> = scenes
+        .roots()
+        .iter()
+        .filter_map(|&root| names.get(root).ok())
+        .map(Name::as_str)
+        .collect();
+    let root = commands.spawn(scene::root(free_name(&taken))).id();
     scenes.open(root);
+}
+
+/// The first of "Scene", "Scene 2", "Scene 3", ... that is not in `taken`.
+fn free_name(taken: &[&str]) -> String {
+    (1..)
+        .map(|n| match n {
+            1 => "Scene".to_string(),
+            n => format!("Scene {n}"),
+        })
+        .find(|name| !taken.contains(&name.as_str()))
+        .expect("finitely many names leave one of endlessly many free")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::free_name;
+
+    #[test]
+    fn a_new_scene_gets_the_first_free_name() {
+        assert_eq!(free_name(&[]), "Scene");
+        assert_eq!(free_name(&["Scene"]), "Scene 2");
+        assert_eq!(free_name(&["Scene", "Scene 3"]), "Scene 2");
+        assert_eq!(free_name(&["Scene 2"]), "Scene");
+    }
 }
