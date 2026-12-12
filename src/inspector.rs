@@ -7,85 +7,153 @@ use crate::selection::Selection;
 use crate::theme::{AXIS_X, AXIS_Y, TEXT, TEXT_MUTED, text};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, inspect_selection);
+    app.add_systems(Update, (build_inspectors, show_values).chain());
 }
 
 /// Marks a UI node that shows the selected entity. This module owns its children.
 #[derive(Component, Default, Clone)]
 pub struct Inspector;
 
-/// What an inspector shows about the selected entity.
-#[derive(PartialEq)]
-struct Shown {
-    name: String,
-    position: Option<Vec2>,
-    size: Option<Vec2>,
+/// Which entity an inspector shows and which rows it has for it.
+#[derive(PartialEq, Clone, Copy)]
+struct Rows {
+    entity: Entity,
+    position: bool,
+    size: bool,
 }
 
-/// Rebuilds each `Inspector`'s children when what it shows changes.
-fn inspect_selection(
+/// Marks a node whose text shows one value of the selected entity.
+#[derive(Component, Default, Clone, Copy)]
+enum Shows {
+    // `bsn!` starts every component from its default.
+    #[default]
+    Name,
+    X,
+    Y,
+    Width,
+    Height,
+}
+
+/// What the inspector reads from the selected entity.
+type Inspected<'a> = (Option<&'a Name>, Option<&'a Transform>, Option<&'a Aabb>);
+
+/// Rebuilds each `Inspector`'s children when its rows change: another entity is
+/// selected, or the selected one gains or loses a row.
+fn build_inspectors(
     mut commands: Commands,
     selection: Res<Selection>,
-    entities: Query<(Option<&Name>, Option<&Transform>, Option<&Aabb>)>,
+    entities: Query<Inspected>,
     inspectors: Query<Entity, With<Inspector>>,
     added: Query<(), Added<Inspector>>,
-    mut last: Local<Option<Shown>>,
+    mut last: Local<Option<Rows>>,
 ) {
-    let shown = selection
-        .0
-        .and_then(|entity| entities.get(entity).ok())
-        .map(|(name, transform, aabb)| Shown {
-            name: name.map_or("(unnamed)", Name::as_str).to_string(),
-            position: transform.map(|t| t.translation.truncate()),
-            size: aabb.map(|aabb| size(aabb, transform.map_or(Vec3::ONE, |t| t.scale))),
-        });
-    if shown == *last && added.is_empty() {
+    let selected = selection.0.and_then(|entity| {
+        let inspected @ (_, transform, aabb) = entities.get(entity).ok()?;
+        let rows = Rows {
+            entity,
+            position: transform.is_some(),
+            size: aabb.is_some(),
+        };
+        Some((rows, inspected))
+    });
+    let rows = selected.map(|(rows, _)| rows);
+    if rows == *last && added.is_empty() {
         return;
     }
     for inspector in &inspectors {
         commands
             .entity(inspector)
             .despawn_children()
-            .queue_spawn_related_scenes::<Children>(contents(shown.as_ref()));
+            .queue_spawn_related_scenes::<Children>(contents(selected));
     }
-    *last = shown;
+    *last = rows;
 }
 
-/// The inspector's children for what it shows.
-fn contents(shown: Option<&Shown>) -> Box<dyn SceneList> {
-    let Some(shown) = shown else {
+/// Writes the selected entity's values into the nodes that show them, where the
+/// text differs.
+fn show_values(
+    selection: Res<Selection>,
+    entities: Query<Inspected>,
+    mut texts: Query<(&Shows, &mut Text)>,
+) {
+    let Some(inspected) = selection.0.and_then(|entity| entities.get(entity).ok()) else {
+        return;
+    };
+    for (&shows, mut text) in &mut texts {
+        let value = value(shows, inspected);
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}
+
+/// The text of one value of the selected entity.
+fn value(shows: Shows, (name, transform, aabb): Inspected) -> String {
+    let transform = transform.copied().unwrap_or_default();
+    let size = aabb.map_or(Vec2::ZERO, |aabb| size(aabb, transform.scale));
+    match shows {
+        Shows::Name => name.map_or("(unnamed)", Name::as_str).to_string(),
+        Shows::X => number(transform.translation.x),
+        Shows::Y => number(transform.translation.y),
+        Shows::Width => number(size.x),
+        Shows::Height => number(size.y),
+    }
+}
+
+/// The inspector's children for the rows of the selected entity, holding its
+/// values.
+fn contents(selected: Option<(Rows, Inspected)>) -> Box<dyn SceneList> {
+    let Some((rows, inspected)) = selected else {
         return Box::new(bsn_list! {
             @text("Nothing selected", 14.0, TEXT_MUTED)
         });
     };
-    let name = shown.name.clone();
+    let name = value(Shows::Name, inspected);
+    let position = rows
+        .position
+        .then(|| row("Position", [("x", Shows::X), ("y", Shows::Y)], inspected));
+    let size = rows.size.then(|| {
+        row(
+            "Size",
+            [("w", Shows::Width), ("h", Shows::Height)],
+            inspected,
+        )
+    });
     Box::new(bsn_list! {
         @text(name, 16.0, TEXT)
+        Shows::Name
         --
-        {row("Position", ["x", "y"], shown.position)}
+        {position}
         --
-        {row("Size", ["w", "h"], shown.size)}
+        {size}
     })
 }
 
 /// A label with two values on the right, as in `Position  x -200  y 0`.
-/// Nothing when `value` is `None`.
-fn row(label: &'static str, [x, y]: [&'static str; 2], value: Option<Vec2>) -> impl SceneList {
-    value.map(|v| {
-        bsn_list! {
+fn row(
+    label: &'static str,
+    [(x, x_shows), (y, y_shows)]: [(&'static str, Shows); 2],
+    inspected: Inspected,
+) -> impl SceneList {
+    let x_value = value(x_shows, inspected);
+    let y_value = value(y_shows, inspected);
+    bsn_list! {
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+        }
+        Children [
+            @text(label, 14.0, TEXT_MUTED)
+            --
             Node {
-                justify_content: JustifyContent::SpaceBetween,
+                column_gap: px(16),
             }
             Children [
-                @text(label, 14.0, TEXT_MUTED)
+                @axis(x, x_value, x_shows, AXIS_X)
                 --
-                Node {
-                    column_gap: px(16),
-                }
-                Children [ @axis(x, v.x, AXIS_X) -- @axis(y, v.y, AXIS_Y) ]
+                @axis(y, y_value, y_shows, AXIS_Y)
             ]
-        }
-    })
+        ]
+    }
 }
 
 /// The width and height of a bounding box under `scale`, ignoring rotation.
@@ -94,13 +162,17 @@ fn size(aabb: &Aabb, scale: Vec3) -> Vec2 {
 }
 
 /// One value with its axis letter in front, as in `x -200`.
-fn axis(letter: &'static str, value: f32, tint: Color) -> impl Scene {
-    let value = number(value);
+fn axis(letter: &'static str, value: String, shows: Shows, tint: Color) -> impl Scene {
     bsn! {
         Node {
             column_gap: px(6),
         }
-        Children [ @text(letter, 14.0, tint) -- @text(value, 14.0, TEXT) ]
+        Children [
+            @text(letter, 14.0, tint)
+            --
+            @text(value, 14.0, TEXT)
+            shows
+        ]
     }
 }
 
