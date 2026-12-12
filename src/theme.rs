@@ -1,6 +1,9 @@
-//! The editor's colours and text, in one place so every panel agrees
+//! The editor's colours, text and feel, in one place so every panel agrees
 
 use bevy::prelude::*;
+
+/// How far in logical pixels a press must move before it drags.
+pub const DRAG_THRESHOLD: f32 = 3.0;
 
 /// Shows in the gaps between the panels.
 pub const BACKGROUND: Color = Color::srgb(0.08, 0.08, 0.09);

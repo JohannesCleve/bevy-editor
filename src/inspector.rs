@@ -12,7 +12,9 @@ use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 
 use crate::selection::Selection;
-use crate::theme::{AXIS_X, AXIS_Y, BACKGROUND, FIELD_BORDER, SELECTED, TEXT, TEXT_MUTED, text};
+use crate::theme::{
+    AXIS_X, AXIS_Y, BACKGROUND, DRAG_THRESHOLD, FIELD_BORDER, SELECTED, TEXT, TEXT_MUTED, text,
+};
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(TabNavigationPlugin)
@@ -27,9 +29,6 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(Update, show_drag_cursor);
 }
-
-/// How far in logical pixels a press must move before it drags a number.
-const DRAG_THRESHOLD: f32 = 3.0;
 
 /// Marks a UI node that shows the selected entity. This module owns its children.
 /// Tab moves between its fields in reading order.
