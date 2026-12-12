@@ -3,6 +3,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
+use crate::inspector::Inspector;
 use crate::scene_tree::SceneTree;
 use crate::theme::{BACKGROUND, BAR, DOCK, VIEWPORT};
 use crate::viewport::SceneView;
@@ -83,8 +84,13 @@ fn root() -> impl Scene {
             Node {
                 grid_column: GridPlacement::start(3),
                 grid_row: GridPlacement::start_span(2, 2),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(12),
+                // The same inset as the text of the left dock's rows.
+                padding: UiRect::all(px(8)),
             }
             BackgroundColor(DOCK)
+            Inspector
         ]
     }
 }

@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+mod inspector;
 mod layout;
 mod scene;
 mod scene_tree;
@@ -23,6 +24,7 @@ fn main() {
             ..default()
         }))
         .add_plugins((
+            inspector::plugin,
             layout::plugin,
             scene::plugin,
             scene_tree::plugin,
