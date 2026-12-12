@@ -4,6 +4,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
 use crate::inspector::Inspector;
+use crate::scene_tabs::SceneTabs;
 use crate::scene_tree::SceneTree;
 use crate::theme::{BACKGROUND, BAR, DOCK, PANEL_BAR, TEXT, VIEWPORT, text};
 use crate::viewport::SceneView;
@@ -83,7 +84,7 @@ fn root() -> impl Scene {
             }
             --
             #Viewport
-            @panel("Viewport", bsn! { Node }, view)
+            @panel("Viewport", bsn! { SceneTabs }, view)
             Node {
                 grid_column: GridPlacement::start(2),
                 grid_row: GridPlacement::start(2),

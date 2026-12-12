@@ -3,6 +3,7 @@ use bevy::prelude::*;
 mod inspector;
 mod layout;
 mod scene;
+mod scene_tabs;
 mod scene_tree;
 mod selection;
 mod theme;
@@ -27,6 +28,7 @@ fn main() {
             inspector::plugin,
             layout::plugin,
             scene::plugin,
+            scene_tabs::plugin,
             scene_tree::plugin,
             selection::plugin,
             viewport::plugin,

@@ -1,8 +1,8 @@
-//! The scene tree: a list of the edited scene's entities by name
+//! The scene tree: a list of the current scene's entities by name
 
 use bevy::prelude::*;
 
-use crate::scene::SceneRoot;
+use crate::scene::Scenes;
 use crate::selection::Selection;
 use crate::theme::{SELECTED, TEXT};
 
@@ -12,7 +12,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, highlight_rows.run_if(resource_changed::<Selection>));
 }
 
-/// Marks a UI node that lists the edited scene. This module owns its children.
+/// Marks a UI node that lists the current scene. This module owns its children.
 #[derive(Component, Default, Clone)]
 pub struct SceneTree;
 
@@ -28,10 +28,10 @@ struct Row {
     name: String,
 }
 
-/// Rebuilds each `SceneTree`'s rows when the scene's rows change.
+/// Rebuilds each `SceneTree`'s rows when the current scene's rows change.
 fn list_scene(
     mut commands: Commands,
-    roots: Query<Entity, With<SceneRoot>>,
+    scenes: Res<Scenes>,
     entities: Query<(Option<&Name>, Option<&Children>)>,
     trees: Query<Entity, With<SceneTree>>,
     added: Query<(), Added<SceneTree>>,
@@ -39,7 +39,7 @@ fn list_scene(
     mut last: Local<Vec<Row>>,
 ) {
     let mut rows = Vec::new();
-    for root in &roots {
+    if let Some(root) = scenes.current() {
         walk(root, 0, &entities, &mut rows);
     }
     if rows == *last && added.is_empty() {

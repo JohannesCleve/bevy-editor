@@ -1,27 +1,76 @@
-//! The edited scene: a few shapes the viewport shows
+//! The edited scenes: the open ones, the one being edited, and a few sample shapes
 
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, spawn_shapes);
+    app.init_resource::<Scenes>()
+        .add_systems(Startup, spawn_shapes)
+        .add_systems(Update, show_current.run_if(resource_changed::<Scenes>));
 }
 
-/// Marks the one entity at the top of the edited scene.
-#[derive(Component)]
-pub struct SceneRoot;
+/// The scenes open in the editor, in tab order, and the one being edited.
+#[derive(Resource, Default)]
+pub struct Scenes {
+    roots: Vec<Entity>,
+    current: usize,
+}
 
-/// Three shapes in a row, all inside 600 x 400 world units around the origin.
+impl Scenes {
+    /// The root of every open scene, in tab order.
+    pub fn roots(&self) -> &[Entity] {
+        &self.roots
+    }
+
+    /// The root of the current scene, if any scene is open.
+    pub fn current(&self) -> Option<Entity> {
+        self.roots.get(self.current).copied()
+    }
+
+    /// Adds `root` after the last open scene and makes it current.
+    pub fn open(&mut self, root: Entity) {
+        self.roots.push(root);
+        self.current = self.roots.len() - 1;
+    }
+
+    /// Makes the open scene with this root current. Does nothing for a root that
+    /// is not open.
+    pub fn show(&mut self, root: Entity) {
+        if let Some(index) = self.roots.iter().position(|&r| r == root) {
+            self.current = index;
+        }
+    }
+}
+
+/// What every scene's root has. Its children inherit their place and
+/// visibility from here.
+pub fn root(name: impl Into<Name>) -> impl Bundle {
+    (name.into(), Transform::default(), Visibility::default())
+}
+
+/// Shows the current scene and hides every other open one.
+fn show_current(scenes: Res<Scenes>, mut roots: Query<&mut Visibility>) {
+    for &root in scenes.roots() {
+        // The editor owns a root's visibility for now.
+        if let Ok(mut visibility) = roots.get_mut(root) {
+            *visibility = if scenes.current() == Some(root) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+        }
+    }
+}
+
+/// Opens a scene named "Scene" with three shapes in a row, all inside
+/// 600 x 400 world units around the origin.
 fn spawn_shapes(
     mut commands: Commands,
+    mut scenes: ResMut<Scenes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        SceneRoot,
-        Name::new("Scene"),
-        // The shapes inherit their place and visibility from here.
-        Transform::default(),
-        Visibility::default(),
+    let scene = commands.spawn((
+        root("Scene"),
         children![
             (
                 Name::new("Circle"),
@@ -48,4 +97,40 @@ fn spawn_shapes(
             ),
         ],
     ));
+    scenes.open(scene.id());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Scenes, World};
+
+    #[test]
+    fn opening_adds_at_the_end_and_makes_current() {
+        let mut world = World::new();
+        let [a, b] = [(); 2].map(|_| world.spawn_empty().id());
+        let mut scenes = Scenes::default();
+        scenes.open(a);
+        scenes.open(b);
+        assert_eq!(scenes.roots(), [a, b]);
+        assert_eq!(scenes.current(), Some(b));
+    }
+
+    #[test]
+    fn showing_switches_to_an_open_scene_and_ignores_others() {
+        let mut world = World::new();
+        let [a, b, closed] = [(); 3].map(|_| world.spawn_empty().id());
+        let mut scenes = Scenes::default();
+        scenes.open(a);
+        scenes.open(b);
+        scenes.show(a);
+        assert_eq!(scenes.current(), Some(a));
+        scenes.show(closed);
+        assert_eq!(scenes.current(), Some(a));
+        assert_eq!(scenes.roots(), [a, b]);
+    }
+
+    #[test]
+    fn no_scene_is_current_when_none_is_open() {
+        assert_eq!(Scenes::default().current(), None);
+    }
 }
