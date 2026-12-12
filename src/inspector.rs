@@ -189,7 +189,7 @@ fn write_value(
 
 /// Leaves a field on Enter, keeping its text, or on Escape, dropping it.
 fn leave_on_key(
-    key: On<FocusedInput<KeyboardInput>>,
+    mut key: On<FocusedInput<KeyboardInput>>,
     mut focus: ResMut<InputFocus>,
     mut editing: ResMut<Editing>,
 ) {
@@ -197,8 +197,12 @@ fn leave_on_key(
         return;
     }
     match key.input.logical_key {
-        // `write_value` writes the text.
-        Key::Enter => focus.clear(),
+        // `write_value` writes the text. Enter must not reach the window, which
+        // would rename the selection.
+        Key::Enter => {
+            focus.clear();
+            key.propagate(false);
+        }
         // The field blurs itself on Escape, and `write_value` then finds no
         // field being edited. `show_values` puts the value back.
         Key::Escape => editing.0 = None,

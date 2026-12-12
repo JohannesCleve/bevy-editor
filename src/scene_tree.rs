@@ -1,5 +1,5 @@
 //! The scene tree: a list of the current scene's entities by name, each renamed
-//! in place by a double-click
+//! in place by a double-click or by Enter
 
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::tab_navigation::TabIndex;
@@ -8,6 +8,7 @@ use bevy::picking::events::PointerState;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui_widgets::{SelectAllOnFocus, TextInput};
+use bevy::window::PrimaryWindow;
 
 use crate::scene::Scenes;
 use crate::selection::Selection;
@@ -16,6 +17,7 @@ use crate::theme::{BACKGROUND, SELECTED, TEXT};
 pub fn plugin(app: &mut App) {
     app.init_resource::<Renaming>()
         .add_observer(clear_on_click)
+        .add_observer(rename_on_enter)
         // A field that lost focus gives up its text before the rows are rebuilt.
         .add_systems(Update, (end_on_blur, list_scene).chain())
         .add_systems(Update, highlight_rows.run_if(resource_changed::<Selection>));
@@ -195,9 +197,27 @@ fn select_row(
     }
 }
 
+/// Starts renaming the selected entity when Enter reaches the window. It gets
+/// there when no field has the focus, since every field stops Enter.
+fn rename_on_enter(
+    key: On<FocusedInput<KeyboardInput>>,
+    windows: Query<(), With<PrimaryWindow>>,
+    selection: Res<Selection>,
+    mut renaming: ResMut<Renaming>,
+) {
+    if windows.contains(key.event_target())
+        && key.input.state.is_pressed()
+        && !key.input.repeat
+        && key.input.logical_key == Key::Enter
+        && let Some(entity) = selection.0
+    {
+        renaming.0 = Some(entity);
+    }
+}
+
 /// Ends a rename on Enter, keeping the typed name, or on Escape, dropping it.
 fn end_on_key(
-    key: On<FocusedInput<KeyboardInput>>,
+    mut key: On<FocusedInput<KeyboardInput>>,
     mut focus: ResMut<InputFocus>,
     mut renaming: ResMut<Renaming>,
 ) {
@@ -205,8 +225,12 @@ fn end_on_key(
         return;
     }
     match key.input.logical_key {
-        // `end_on_blur` keeps the name.
-        Key::Enter => focus.clear(),
+        // `end_on_blur` keeps the name. Like every field, this one keeps Enter
+        // from the window, which renames the selection.
+        Key::Enter => {
+            focus.clear();
+            key.propagate(false);
+        }
         // The field blurs itself on Escape, and `end_on_blur` then finds no rename.
         Key::Escape => renaming.0 = None,
         _ => {}
