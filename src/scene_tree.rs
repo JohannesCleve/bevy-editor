@@ -78,9 +78,10 @@ struct Drag {
 enum Place {
     /// Beside the row's entity, just before it.
     Above,
-    /// Beside the row's entity, just after it, or first inside it when rows sit
-    /// under it.
-    Below,
+    /// First inside the row's entity when rows sit under it. Otherwise just after
+    /// the row's entity or after a group that its row ends, at the level the
+    /// pointer picks: this many levels below the root, as near as the row allows.
+    Below(usize),
     /// Inside the row's entity, after its children.
     On,
 }
@@ -300,21 +301,26 @@ fn drag_row(
 }
 
 /// Aims the dragged row at the row under the pointer, at the place the pointer's
-/// height in it picks. A row where the dragged entity cannot land takes no aim.
+/// height in it picks and, below it, at the level the pointer's distance from
+/// the row's left end picks. A row where the dragged entity cannot land takes no
+/// aim. Bevy sends no drag-over to the dragged row itself, but every move.
 fn aim_at_row(
-    over: On<PointerDragOver>,
-    rows: Query<&RowFor>,
+    moved: On<PointerMove>,
+    rows: Query<(&RowFor, &UiGlobalTransform, &ComputedNode)>,
     scenes: Res<Scenes>,
     listed: Res<Listed>,
     mut dragging: ResMut<Dragging>,
 ) {
-    if over.button == PointerButton::Primary
-        && let Some(drag) = dragging.0
-        && let Ok(&RowFor(target)) = rows.get(over.event_target())
+    if let Some(drag) = dragging.0
+        && let Ok((&RowFor(target), transform, node)) = rows.get(moved.event_target())
     {
         // The UI backend measures from -0.5 at a node's top to 0.5 at its bottom.
-        let height = over.hit.position.map_or(0.0, |p| p.y);
-        let place = place(height, scenes.current() == Some(target));
+        let height = moved.hit.position.map_or(0.0, |p| p.y);
+        // The hit may lie in the row's rename field, so measure from the row.
+        let scale = node.inverse_scale_factor();
+        let left = (transform.translation.x - node.size().x / 2.0) * scale;
+        let depth = depth_at(moved.pointer.position.x - left);
+        let place = place(height, depth, scenes.current() == Some(target));
         let aim = destination(&listed.0, drag.entity, target, place).map(|_| (target, place));
         dragging.set_if_neq(Dragging(Some(Drag { aim, ..drag })));
     }
@@ -368,25 +374,32 @@ fn drop_row(
 }
 
 /// The place in a row for the pointer at `height`, from -0.5 at the row's top to
-/// 0.5 at its bottom: above in the top quarter, below in the bottom quarter and
-/// on it between. The `root`'s row is all on, since nothing sits beside the root.
-fn place(height: f32, root: bool) -> Place {
+/// 0.5 at its bottom: above in the top quarter, below at `depth` in the bottom
+/// quarter and on it between. The `root`'s row is all on, since nothing sits
+/// beside the root.
+fn place(height: f32, depth: usize, root: bool) -> Place {
     if root {
         Place::On
     } else if height < -0.25 {
         Place::Above
     } else if height > 0.25 {
-        Place::Below
+        Place::Below(depth)
     } else {
         Place::On
     }
 }
 
+/// The level that the pointer `x` logical pixels right of a row's left end
+/// picks: the deepest whose names start at or left of it, as `row` insets them.
+fn depth_at(x: f32) -> usize {
+    ((x - 4.0) / indent(1)).max(0.0) as usize
+}
+
 /// Where a drop at `place` of `target`'s row puts `dragged`, given the rows of
 /// its scene: the parent it lands under and its index among that parent's other
 /// children, which is where `insert_children` puts a child whether it had that
-/// parent or not. None where it cannot land: at itself or anything inside it,
-/// and beside the root.
+/// parent or not. None where it cannot land: at itself or inside itself, and
+/// beside the root.
 fn destination(
     rows: &[Row],
     dragged: Entity,
@@ -395,9 +408,6 @@ fn destination(
 ) -> Option<(Entity, usize)> {
     let at = |entity| rows.iter().position(|row| row.entity == entity);
     let (from, to) = (at(dragged)?, at(target)?);
-    if subtree(rows, from).contains(&to) {
-        return None;
-    }
     // The entities one level inside the entity in row `parent`, but the dragged one.
     let others = |parent: usize| -> Vec<Entity> {
         subtree(rows, parent)
@@ -406,21 +416,32 @@ fn destination(
             .map(|row| row.entity)
             .collect()
     };
-    let beside = |after: usize| {
+    // The parent's row and the index just before or after the entity in row `row`.
+    let beside = |row: usize, after: usize| {
         // The nearest row above that sits one level up is the parent's.
-        let parent = rows[..to]
+        let parent = rows[..row]
             .iter()
-            .rposition(|row| row.depth + 1 == rows[to].depth)?;
-        let index = others(parent).iter().position(|&entity| entity == target)? + after;
-        Some((rows[parent].entity, index))
+            .rposition(|other| other.depth + 1 == rows[row].depth)?;
+        let entity = rows[row].entity;
+        let index = others(parent).iter().position(|&other| other == entity)? + after;
+        Some((parent, index))
     };
-    match place {
-        Place::Above => beside(0),
+    let (parent, index) = match place {
+        Place::Above => beside(to, 0)?,
         // The line below a row with rows under it is the top of the first of them.
-        Place::Below if subtree(rows, to).len() > 1 => Some((target, 0)),
-        Place::Below => beside(1),
-        Place::On => Some((target, others(to).len())),
-    }
+        Place::Below(_) if subtree(rows, to).len() > 1 => (to, 0),
+        Place::Below(depth) => {
+            // The row ends every group from its own level up to the next row's,
+            // or up to the root's children after the last row.
+            let next = rows.get(to + 1).map_or(1, |row| row.depth);
+            let depth = depth.min(rows[to].depth).max(next);
+            // The nearest row at that level, up from this one, is the one it follows.
+            let follows = rows[..=to].iter().rposition(|row| row.depth == depth)?;
+            beside(follows, 1)?
+        }
+        Place::On => (to, others(to).len()),
+    };
+    (!subtree(rows, from).contains(&parent)).then_some((rows[parent].entity, index))
 }
 
 /// The rows of the entity in row `index` and of everything inside it.
@@ -529,8 +550,8 @@ fn highlight_rows(selection: Res<Selection>, mut rows: Query<(&RowFor, &mut Back
 }
 
 /// Outlines the row that a dragged row aims on, or puts the drop line on the top
-/// or bottom edge of the row it aims above or below, from where the row's text
-/// starts to its right end.
+/// or bottom edge of the row it aims above or below, from where a row's text
+/// starts at the level the dragged entity would land at to the row's right end.
 fn show_drop(
     dragging: Res<Dragging>,
     listed: Res<Listed>,
@@ -541,8 +562,10 @@ fn show_drop(
     for (&RowFor(entity), .., mut outline) in &mut rows {
         *outline = row_outline(aim == Some((entity, Place::On)));
     }
-    let edge = aim.and_then(|(target, place)| {
-        let depth = listed.0.iter().find(|row| row.entity == target)?.depth;
+    let edge = dragging.0.and_then(|drag| {
+        let (target, place) = drag.aim?;
+        let (parent, _) = destination(&listed.0, drag.entity, target, place)?;
+        let depth = listed.0.iter().find(|row| row.entity == parent)?.depth + 1;
         let (_, transform, node, _) = rows.iter().find(|(row, ..)| row.0 == target)?;
         let scale = node.inverse_scale_factor();
         let size = node.size() * scale;
@@ -551,7 +574,7 @@ fn show_drop(
         let start = 4.0 + indent(depth);
         let y = match place {
             Place::Above => top_left.y,
-            Place::Below => top_left.y + size.y,
+            Place::Below(_) => top_left.y + size.y,
             Place::On => return None,
         };
         Some((top_left.x + start, y, size.x - start))
@@ -573,7 +596,7 @@ mod tests {
     use bevy::ecs::system::SystemState;
     use bevy::prelude::*;
 
-    use super::{Place, destination, new_name, place, walk};
+    use super::{Place, depth_at, destination, new_name, place, walk};
 
     #[test]
     fn a_rename_keeps_the_trimmed_text_unless_nothing_is_left() {
@@ -585,20 +608,30 @@ mod tests {
 
     #[test]
     fn a_row_is_above_in_its_top_quarter_below_in_its_bottom_quarter_on_between() {
-        assert_eq!(place(-0.5, false), Place::Above);
-        assert_eq!(place(-0.26, false), Place::Above);
-        assert_eq!(place(-0.25, false), Place::On);
-        assert_eq!(place(0.0, false), Place::On);
-        assert_eq!(place(0.25, false), Place::On);
-        assert_eq!(place(0.26, false), Place::Below);
-        assert_eq!(place(0.5, false), Place::Below);
+        assert_eq!(place(-0.5, 2, false), Place::Above);
+        assert_eq!(place(-0.26, 2, false), Place::Above);
+        assert_eq!(place(-0.25, 2, false), Place::On);
+        assert_eq!(place(0.0, 2, false), Place::On);
+        assert_eq!(place(0.25, 2, false), Place::On);
+        assert_eq!(place(0.26, 2, false), Place::Below(2));
+        assert_eq!(place(0.5, 2, false), Place::Below(2));
     }
 
     #[test]
     fn the_root_row_is_on_all_over() {
         for height in [-0.5, -0.3, 0.0, 0.3, 0.5] {
-            assert_eq!(place(height, true), Place::On);
+            assert_eq!(place(height, 2, true), Place::On);
         }
+    }
+
+    #[test]
+    fn the_pointer_picks_the_deepest_level_whose_names_start_left_of_it() {
+        assert_eq!(depth_at(-10.0), 0);
+        assert_eq!(depth_at(19.9), 0);
+        assert_eq!(depth_at(20.0), 1);
+        assert_eq!(depth_at(35.9), 1);
+        assert_eq!(depth_at(36.0), 2);
+        assert_eq!(depth_at(300.0), 18);
     }
 
     /// A scene like the sample, with a Dot inside the Circle.
@@ -611,6 +644,25 @@ mod tests {
                     (Name::new("Circle"), children![Name::new("Dot")]),
                     Name::new("Rectangle"),
                     Name::new("Triangle"),
+                ],
+            ))
+            .id();
+        (world, root)
+    }
+
+    /// A scene whose last row ends two groups: a Dot inside a Triangle inside
+    /// the Rectangle.
+    fn nested() -> (World, Entity) {
+        let mut world = World::new();
+        let root = world
+            .spawn((
+                Name::new("Scene"),
+                children![
+                    Name::new("Circle"),
+                    (
+                        Name::new("Rectangle"),
+                        children![(Name::new("Triangle"), children![Name::new("Dot")])],
+                    ),
                 ],
             ))
             .id();
@@ -644,10 +696,20 @@ mod tests {
             .collect()
     }
 
-    /// Drops the entity named `dragged` at `place` of the row named `target` as
-    /// `drop_row` does, and returns the outline after. None where it cannot land.
+    /// Drops the entity named `dragged` at `place` of the row named `target` in
+    /// `scene()` as `drop_row` does, and returns the outline after. None where it
+    /// cannot land.
     fn drop(dragged: &str, place: Place, target: &str) -> Option<Vec<String>> {
-        let (mut world, root) = scene();
+        drop_in(scene(), dragged, place, target)
+    }
+
+    /// `drop` in the scene `(world, root)`.
+    fn drop_in(
+        (mut world, root): (World, Entity),
+        dragged: &str,
+        place: Place,
+        target: &str,
+    ) -> Option<Vec<String>> {
         let rows = rows(&mut world, root);
         let dragged = named(&mut world, dragged);
         let target = named(&mut world, target);
@@ -664,7 +726,7 @@ mod tests {
             one_up.unwrap(),
             ["Scene", "  Circle", "    Dot", "  Triangle", "  Rectangle"]
         );
-        let one_down = drop("Circle", Below, "Rectangle");
+        let one_down = drop("Circle", Below(1), "Rectangle");
         assert_eq!(
             one_down.unwrap(),
             ["Scene", "  Rectangle", "  Circle", "    Dot", "  Triangle"]
@@ -674,7 +736,7 @@ mod tests {
             to_first.unwrap(),
             ["Scene", "  Triangle", "  Circle", "    Dot", "  Rectangle"]
         );
-        let to_last = drop("Circle", Below, "Triangle");
+        let to_last = drop("Circle", Below(1), "Triangle");
         assert_eq!(
             to_last.unwrap(),
             ["Scene", "  Rectangle", "  Triangle", "  Circle", "    Dot"]
@@ -686,14 +748,19 @@ mod tests {
         use Place::*;
         let unchanged = ["Scene", "  Circle", "    Dot", "  Rectangle", "  Triangle"];
         assert_eq!(drop("Rectangle", Above, "Triangle").unwrap(), unchanged);
-        assert_eq!(drop("Triangle", Below, "Rectangle").unwrap(), unchanged);
-        assert_eq!(drop("Dot", Below, "Circle").unwrap(), unchanged);
+        assert_eq!(drop("Triangle", Below(1), "Rectangle").unwrap(), unchanged);
+        assert_eq!(drop("Dot", Below(2), "Circle").unwrap(), unchanged);
     }
 
     #[test]
     fn a_drop_below_a_row_with_rows_under_it_moves_first_inside_it() {
         use Place::*;
-        let first = drop("Rectangle", Below, "Circle");
+        // However far left the pointer is.
+        assert_eq!(
+            drop("Rectangle", Below(0), "Circle"),
+            drop("Rectangle", Below(2), "Circle")
+        );
+        let first = drop("Rectangle", Below(1), "Circle");
         assert_eq!(
             first.unwrap(),
             [
@@ -720,7 +787,7 @@ mod tests {
                 "  Rectangle"
             ]
         );
-        let out = drop("Dot", Below, "Rectangle");
+        let out = drop("Dot", Below(1), "Rectangle");
         assert_eq!(
             out.unwrap(),
             ["Scene", "  Circle", "  Rectangle", "  Dot", "  Triangle"]
@@ -756,9 +823,84 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_below_the_last_row_of_a_group_moves_out_as_far_as_the_pointer_picks() {
+        use Place::*;
+        let inside = drop("Triangle", Below(2), "Dot");
+        assert_eq!(
+            inside.as_deref().unwrap(),
+            [
+                "Scene",
+                "  Circle",
+                "    Dot",
+                "    Triangle",
+                "  Rectangle"
+            ]
+        );
+        let after = drop("Triangle", Below(1), "Dot");
+        assert_eq!(
+            after.as_deref().unwrap(),
+            ["Scene", "  Circle", "    Dot", "  Triangle", "  Rectangle"]
+        );
+        // Never deeper than the row, never beside the root.
+        assert_eq!(drop("Triangle", Below(5), "Dot"), inside);
+        assert_eq!(drop("Triangle", Below(0), "Dot"), after);
+    }
+
+    #[test]
+    fn a_drop_below_its_own_row_moves_out_of_the_groups_it_ends() {
+        use Place::*;
+        let out = drop("Dot", Below(1), "Dot");
+        assert_eq!(
+            out.unwrap(),
+            ["Scene", "  Circle", "  Dot", "  Rectangle", "  Triangle"]
+        );
+        assert_eq!(drop("Dot", Below(2), "Dot"), None);
+    }
+
+    #[test]
+    fn a_drop_below_the_last_row_picks_any_group_it_ends() {
+        use Place::*;
+        let one_out = drop_in(nested(), "Dot", Below(2), "Dot");
+        assert_eq!(
+            one_out.unwrap(),
+            [
+                "Scene",
+                "  Circle",
+                "  Rectangle",
+                "    Triangle",
+                "    Dot"
+            ]
+        );
+        let two_out = drop_in(nested(), "Dot", Below(1), "Dot");
+        assert_eq!(
+            two_out.unwrap(),
+            ["Scene", "  Circle", "  Rectangle", "    Triangle", "  Dot"]
+        );
+        let last = drop_in(nested(), "Circle", Below(1), "Dot");
+        assert_eq!(
+            last.unwrap(),
+            [
+                "Scene",
+                "  Rectangle",
+                "    Triangle",
+                "      Dot",
+                "  Circle"
+            ]
+        );
+        // A group below the end of its own rows moves out with them.
+        let group_out = drop_in(nested(), "Triangle", Below(1), "Dot");
+        assert_eq!(
+            group_out.unwrap(),
+            ["Scene", "  Circle", "  Rectangle", "  Triangle", "    Dot"]
+        );
+        assert_eq!(drop_in(nested(), "Triangle", Below(2), "Dot"), None);
+        assert_eq!(drop_in(nested(), "Triangle", Below(3), "Dot"), None);
+    }
+
+    #[test]
     fn nothing_lands_at_itself_inside_itself_or_beside_the_root() {
         use Place::*;
-        for place in [Above, Below, On] {
+        for place in [Above, Below(1), Below(2), On] {
             assert_eq!(drop("Circle", place, "Circle"), None);
             assert_eq!(drop("Circle", place, "Dot"), None);
             assert_eq!(drop("Scene", place, "Circle"), None);
