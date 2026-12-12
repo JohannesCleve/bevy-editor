@@ -63,8 +63,8 @@ fn root() -> impl Scene {
                 grid_column: GridPlacement::start(1),
                 grid_row: GridPlacement::start_span(2, 2),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4),
-                padding: UiRect::all(px(8)),
+                // The rows pad themselves, so a highlight leaves room around its text.
+                padding: UiRect::all(px(4)),
             }
             BackgroundColor(DOCK)
             SceneTree

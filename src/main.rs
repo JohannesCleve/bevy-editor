@@ -3,6 +3,7 @@ use bevy::prelude::*;
 mod layout;
 mod scene;
 mod scene_tree;
+mod selection;
 mod viewport;
 
 fn main() {
@@ -24,6 +25,7 @@ fn main() {
             layout::plugin,
             scene::plugin,
             scene_tree::plugin,
+            selection::plugin,
             viewport::plugin,
         ))
         .run();
