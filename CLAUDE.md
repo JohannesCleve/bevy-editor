@@ -16,14 +16,14 @@ The editor grows one small piece at a time:
 
 There is no roadmap. Do not build pieces the owner has not asked for.
 
-Before you hand a piece over, run the editor and look at the result. A build that passes is not enough. Say what you checked and what you did not.
+Before you hand a piece over, run the editor and look at the result. A build that passes is not enough. Say what you checked and what you did not. `tools/shoot.sh` takes a picture of the editor and can click, drag and type in it first, see [tools/README.md](tools/README.md).
 
 ## Rules
 
 - Never write Bevy code from memory. Bevy changes its API every few months. Check every name against the version in use, in the tagged examples and crate sources under `~/.cargo/registry/src/*/bevy-<version>/` and `bevy_*-<version>/`. The same goes for Rust and Cargo.
-- Commit locally when a piece is done. A push needs the owner's yes every time, and so does a redeploy of the site.
+- Commit when a piece is done, then push it to `origin` (github.com/JohannesCleve/bevy-editor, a public repo). The owner said yes to every push of this repo on 2026-12-12. Never force-push. A redeploy of the site still needs the owner's yes every time.
 - Ask before downloading anything, new crates included.
-- Commits use Conventional Commits, such as `feat(editor): list the scene's entities in the left panel`, with a body that says why. The author of a commit the agent makes is the GitHub noreply address the existing commits use.
+- Commits use Conventional Commits, such as `feat(editor): list the scene's entities in the left panel`, with a body that says why. The author of a commit the agent makes is the GitHub noreply address the existing commits use, never a work address. Check the address before every push.
 - Keep personal details out of every file: no email addresses and no home folder paths.
 
 ## If the series resumes
