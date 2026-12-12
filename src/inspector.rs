@@ -1,5 +1,6 @@
-//! The inspector: the selected entity's name and position
+//! The inspector: the selected entity's name, position and size
 
+use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 
 use crate::selection::Selection;
@@ -18,13 +19,14 @@ pub struct Inspector;
 struct Shown {
     name: String,
     position: Option<Vec2>,
+    size: Option<Vec2>,
 }
 
 /// Rebuilds each `Inspector`'s children when what it shows changes.
 fn inspect_selection(
     mut commands: Commands,
     selection: Res<Selection>,
-    entities: Query<(Option<&Name>, Option<&Transform>)>,
+    entities: Query<(Option<&Name>, Option<&Transform>, Option<&Aabb>)>,
     inspectors: Query<Entity, With<Inspector>>,
     added: Query<(), Added<Inspector>>,
     mut last: Local<Option<Shown>>,
@@ -32,9 +34,10 @@ fn inspect_selection(
     let shown = selection
         .0
         .and_then(|entity| entities.get(entity).ok())
-        .map(|(name, transform)| Shown {
+        .map(|(name, transform, aabb)| Shown {
             name: name.map_or("(unnamed)", Name::as_str).to_string(),
             position: transform.map(|t| t.translation.truncate()),
+            size: aabb.map(|aabb| size(aabb, transform.map_or(Vec3::ONE, |t| t.scale))),
         });
     if shown == *last && added.is_empty() {
         return;
@@ -56,26 +59,38 @@ fn contents(shown: Option<&Shown>) -> Box<dyn SceneList> {
         });
     };
     let name = shown.name.clone();
-    let position = shown.position.map(|p| {
+    Box::new(bsn_list! {
+        @text(name, 16.0, TEXT)
+        --
+        {row("Position", ["x", "y"], shown.position)}
+        --
+        {row("Size", ["w", "h"], shown.size)}
+    })
+}
+
+/// A label with two values on the right, as in `Position  x -200  y 0`.
+/// Nothing when `value` is `None`.
+fn row(label: &'static str, [x, y]: [&'static str; 2], value: Option<Vec2>) -> impl SceneList {
+    value.map(|v| {
         bsn_list! {
             Node {
                 justify_content: JustifyContent::SpaceBetween,
             }
             Children [
-                @text("Position", 14.0, TEXT_MUTED)
+                @text(label, 14.0, TEXT_MUTED)
                 --
                 Node {
                     column_gap: px(16),
                 }
-                Children [ @axis("x", p.x, AXIS_X) -- @axis("y", p.y, AXIS_Y) ]
+                Children [ @axis(x, v.x, AXIS_X) -- @axis(y, v.y, AXIS_Y) ]
             ]
         }
-    });
-    Box::new(bsn_list! {
-        @text(name, 16.0, TEXT)
-        --
-        {position}
     })
+}
+
+/// The width and height of a bounding box under `scale`, ignoring rotation.
+fn size(aabb: &Aabb, scale: Vec3) -> Vec2 {
+    2.0 * aabb.half_extents.truncate() * scale.truncate().abs()
 }
 
 /// One value with its axis letter in front, as in `x -200`.
@@ -98,7 +113,7 @@ fn number(value: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::number;
+    use super::{Aabb, Vec3, number, size};
 
     #[test]
     fn numbers_show_at_most_two_decimals() {
@@ -107,5 +122,16 @@ mod tests {
         assert_eq!(number(12.5), "12.5");
         assert_eq!(number(0.333_333), "0.33");
         assert_eq!(number(-0.001), "0");
+    }
+
+    #[test]
+    fn size_is_the_box_under_the_absolute_scale() {
+        let rectangle =
+            Aabb::from_min_max(Vec3::new(-80.0, -60.0, 0.0), Vec3::new(80.0, 60.0, 0.0));
+        assert_eq!(size(&rectangle, Vec3::ONE).to_array(), [160.0, 120.0]);
+        assert_eq!(
+            size(&rectangle, Vec3::new(1.5, -0.5, 1.0)).to_array(),
+            [240.0, 60.0]
+        );
     }
 }
