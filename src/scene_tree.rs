@@ -15,7 +15,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::scene::Scenes;
 use crate::selection::Selection;
-use crate::theme::{BACKGROUND, DRAG_THRESHOLD, SELECTED, TEXT};
+use crate::theme::{BACKGROUND, DRAG_THRESHOLD, DROP_SHADE, SELECTED, TEXT};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Renaming>()
@@ -24,7 +24,7 @@ pub fn plugin(app: &mut App) {
         .add_observer(clear_on_click)
         .add_observer(rename_on_enter)
         .add_observer(drop_row)
-        .add_systems(Startup, drop_line.spawn())
+        .add_systems(Startup, (drop_shade.spawn(), drop_line.spawn()))
         // A field that lost focus gives up its text before the rows are rebuilt.
         .add_systems(Update, (end_on_blur, list_scene).chain())
         .add_systems(Update, highlight_rows.run_if(resource_changed::<Selection>))
@@ -89,6 +89,11 @@ enum Place {
 /// Marks the line that shows where a dragged row would land.
 #[derive(Component, Default, Clone)]
 struct DropLine;
+
+/// Marks the box that shades the rows of the entity a dragged row would land
+/// inside.
+#[derive(Component, Default, Clone)]
+struct DropShade;
 
 /// Rebuilds each `SceneTree`'s rows when the current scene's rows change.
 fn list_scene(
@@ -200,6 +205,23 @@ fn drop_line() -> impl Scene {
             height: px(2),
         }
         BackgroundColor(SELECTED)
+        GlobalZIndex(1)
+        Pickable::IGNORE
+    }
+}
+
+/// The box that shades the rows of the entity a dragged row would land inside,
+/// hidden until then. Like the line, it floats above the panels and lets the
+/// pointer through. Its colour is see-through, so the rows show through it.
+fn drop_shade() -> impl Scene {
+    bsn! {
+        DropShade
+        Node {
+            position_type: PositionType::Absolute,
+            display: Display::None,
+            border_radius: BorderRadius::all(px(4)),
+        }
+        BackgroundColor(DROP_SHADE)
         GlobalZIndex(1)
         Pickable::IGNORE
     }
@@ -552,32 +574,44 @@ fn highlight_rows(selection: Res<Selection>, mut rows: Query<(&RowFor, &mut Back
 /// Outlines the row that a dragged row aims on, or puts the drop line on the top
 /// or bottom edge of the row it aims above or below, from where a row's text
 /// starts at the level the dragged entity would land at to the row's right end.
+/// Either way, shades the rows of the entity it would land inside.
 fn show_drop(
     dragging: Res<Dragging>,
     listed: Res<Listed>,
     mut rows: Query<(&RowFor, &UiGlobalTransform, &ComputedNode, &mut Outline)>,
-    mut line: Single<&mut Node, With<DropLine>>,
+    mut line: Single<&mut Node, (With<DropLine>, Without<DropShade>)>,
+    mut shade: Single<&mut Node, With<DropShade>>,
 ) {
     let aim = dragging.0.and_then(|drag| drag.aim);
     for (&RowFor(entity), .., mut outline) in &mut rows {
         *outline = row_outline(aim == Some((entity, Place::On)));
     }
-    let edge = dragging.0.and_then(|drag| {
+    // The box of `entity`'s row in logical pixels.
+    let bounds = |entity| {
+        let (_, transform, node, _) = rows.iter().find(|(row, ..)| row.0 == entity)?;
+        let scale = node.inverse_scale_factor();
+        Some(Rect::from_center_size(
+            transform.translation * scale,
+            node.size() * scale,
+        ))
+    };
+    // The aimed row, the place in it, and the row of the entity it lands inside.
+    let drop = dragging.0.and_then(|drag| {
         let (target, place) = drag.aim?;
         let (parent, _) = destination(&listed.0, drag.entity, target, place)?;
-        let depth = listed.0.iter().find(|row| row.entity == parent)?.depth + 1;
-        let (_, transform, node, _) = rows.iter().find(|(row, ..)| row.0 == target)?;
-        let scale = node.inverse_scale_factor();
-        let size = node.size() * scale;
-        let top_left = transform.translation * scale - size / 2.0;
-        // The same inset as the text in `row`.
-        let start = 4.0 + indent(depth);
+        let parent = listed.0.iter().position(|row| row.entity == parent)?;
+        Some((target, place, parent))
+    });
+    let edge = drop.and_then(|(target, place, parent)| {
+        let row = bounds(target)?;
+        // The same inset as the text in `row`, one level inside the parent.
+        let start = 4.0 + indent(listed.0[parent].depth + 1);
         let y = match place {
-            Place::Above => top_left.y,
-            Place::Below(_) => top_left.y + size.y,
+            Place::Above => row.min.y,
+            Place::Below(_) => row.max.y,
             Place::On => return None,
         };
-        Some((top_left.x + start, y, size.x - start))
+        Some((row.min.x + start, y, row.width() - start))
     });
     match edge {
         Some((x, y, width)) => {
@@ -588,6 +622,21 @@ fn show_drop(
             line.width = px(width);
         }
         None => line.display = Display::None,
+    }
+    // From the parent's row to the last row inside it.
+    let group = drop.and_then(|(.., parent)| {
+        let group = &listed.0[subtree(&listed.0, parent)];
+        Some(bounds(group.first()?.entity)?.union(bounds(group.last()?.entity)?))
+    });
+    match group {
+        Some(group) => {
+            shade.display = Display::Flex;
+            shade.left = px(group.min.x);
+            shade.top = px(group.min.y);
+            shade.width = px(group.width());
+            shade.height = px(group.height());
+        }
+        None => shade.display = Display::None,
     }
 }
 

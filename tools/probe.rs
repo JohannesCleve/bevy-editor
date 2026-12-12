@@ -120,12 +120,13 @@
 //! it: its top quarter (an eighth of the way down), its middle, or its bottom
 //! quarter (seven eighths down). After each move and after the release it logs
 //! `PROBE tree`: the rows with their depth as indented (a row the drop outline
-//! rings marked OUTLINED), the drop line's box in logical pixels or hidden, the
-//! selection, how often the tree's children were replaced, and every named
-//! entity's local and global translation and scale. Each drag over a row also
-//! logs `PROBE drag over` with the hit's position next to the pointer's height
-//! in the hit node measured from the layout. tree-up (Triangle into the top
-//! quarter of Circle), tree-up-picture (the same, holding 15 steps before the
+//! rings marked OUTLINED), the drop line's and the drop shade's boxes in logical
+//! pixels or hidden, the selection, how often the tree's children were
+//! replaced, and every named entity's local and global translation and scale.
+//! Each drag over a row also logs `PROBE drag over` with the hit's position next
+//! to the pointer's height in the hit node measured from the layout.
+//! tree-up (Triangle into the top quarter of Circle), tree-up-picture (the
+//! same, holding 15 steps before the
 //! release for a picture at SHOT_AT=4), tree-down (Circle into the bottom quarter
 //! of Triangle), tree-same (Circle into the top quarter of Rectangle), tree-group
 //! (Triangle onto the middle of Circle, wait, click the Circle row, drag x
@@ -177,7 +178,7 @@ use crate::scene::Scenes;
 use crate::scene_tabs::SceneTabs;
 use crate::scene_tree::SceneTree;
 use crate::selection::Selection;
-use crate::theme::{SELECTED, VIEWPORT};
+use crate::theme::{DROP_SHADE, SELECTED, VIEWPORT};
 use crate::viewport::SceneView;
 
 const POINTER: PointerId = PointerId::Custom(Uuid::from_u128(0x5eed));
@@ -260,19 +261,23 @@ fn peek_tree(
             ))
         })
         .collect();
-    let line: Vec<String> = lines
-        .iter()
-        .filter(|(.., background)| background.0 == SELECTED)
-        .map(|(node, computed, transform, _)| {
-            if node.display == Display::None {
-                return "hidden".to_string();
-            }
-            let scale = computed.inverse_scale_factor();
-            let size = computed.size() * scale;
-            let min = transform.translation * scale - size / 2.0;
-            format!("{}x{} at ({}, {})", size.x, size.y, min.x, min.y)
-        })
-        .collect();
+    // The boxes of the floating nodes with this background.
+    let boxes = |color: Color| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|(.., background)| background.0 == color)
+            .map(|(node, computed, transform, _)| {
+                if node.display == Display::None {
+                    return "hidden".to_string();
+                }
+                let scale = computed.inverse_scale_factor();
+                let size = computed.size() * scale;
+                let min = transform.translation * scale - size / 2.0;
+                format!("{}x{} at ({}, {})", size.x, size.y, min.x, min.y)
+            })
+            .collect()
+    };
+    let (line, shade) = (boxes(SELECTED), boxes(DROP_SHADE));
     let selected = selection
         .0
         .and_then(|e| places.get(e).ok())
@@ -301,7 +306,7 @@ fn peek_tree(
         .collect();
     places.sort();
     info!(
-        "PROBE tree rows {shown:?}, line {line:?}, selection {selected:?}, tree replaced {tree_rebuilds} times; {}",
+        "PROBE tree rows {shown:?}, line {line:?}, shade {shade:?}, selection {selected:?}, tree replaced {tree_rebuilds} times; {}",
         places.join("; ")
     );
 }

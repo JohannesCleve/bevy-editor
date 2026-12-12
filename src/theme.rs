@@ -27,6 +27,9 @@ pub const AXIS_Y: Color = Color::srgb(0.53, 0.83, 0.47);
 pub const FIELD_BORDER: Color = Color::srgb(0.27, 0.28, 0.32);
 /// Behind the selected row of a list.
 pub const SELECTED: Color = Color::srgb(0.24, 0.38, 0.62);
+/// Over the rows of the item that a dragged row would land inside: `SELECTED`,
+/// see-through.
+pub const DROP_SHADE: Color = Color::srgba(0.24, 0.38, 0.62, 0.2);
 
 /// A line of text in the editor's font.
 pub fn text(text: impl Into<String>, size: f32, color: Color) -> impl Scene {
