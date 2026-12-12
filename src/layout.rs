@@ -3,6 +3,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
+use crate::scene_tree::SceneTree;
 use crate::viewport::SceneView;
 
 // The layout's colours.
@@ -61,8 +62,12 @@ fn root() -> impl Scene {
             Node {
                 grid_column: GridPlacement::start(1),
                 grid_row: GridPlacement::start_span(2, 2),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                padding: UiRect::all(px(8)),
             }
             BackgroundColor(DOCK)
+            SceneTree
             --
             #Viewport
             Node {

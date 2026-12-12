@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 mod layout;
 mod scene;
+mod scene_tree;
 mod viewport;
 
 fn main() {
@@ -19,6 +20,11 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins((layout::plugin, scene::plugin, viewport::plugin))
+        .add_plugins((
+            layout::plugin,
+            scene::plugin,
+            scene_tree::plugin,
+            viewport::plugin,
+        ))
         .run();
 }
