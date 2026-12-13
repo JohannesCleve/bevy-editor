@@ -26,7 +26,7 @@ Set these in the environment of `shoot.sh`:
 - `SHOT_AT` and `SHOT_END` move the screenshot and the end of a run, in seconds.
   A run longer than about 7 seconds needs a later `SHOT_END`.
 - `OUT` writes the files to another folder.
-- `SRC` builds the sources of another folder, such as an export of `master`, to
+- `SRC` builds the sources of another folder, such as an export of `main`, to
   compare a change with the code before it.
 
 ## Things to know
